@@ -1,12 +1,22 @@
 import { CONFIG } from "./config.js";
 
 // חיבור ל-Supabase Realtime עם המפתח הציבורי. האזנה בלבד.
-const client = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY);
+// הלקוח נוצר רק כשצריך, כך שתקלה בטעינת הספרייה לא מפילה את שאר הדף.
+let client = null;
+
+function getClient() {
+  if (!client && window.supabase?.createClient) {
+    client = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY);
+  }
+  return client;
+}
 
 export function listenToGame(code, onMessage, onStatus = () => {}) {
-  const channel = client.channel(`game:${code}`);
+  const c = getClient();
+  if (!c) { onStatus("UNAVAILABLE"); return () => {}; }
+  const channel = c.channel(`game:${code}`);
   channel
     .on("broadcast", { event: "*" }, (msg) => onMessage(msg.event, msg.payload))
     .subscribe((status) => onStatus(status));
-  return () => client.removeChannel(channel);
+  return () => c.removeChannel(channel);
 }
