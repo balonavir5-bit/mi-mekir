@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<title>מי באמת מכיר את הקהל? · מסך הקהל</title>
+</head>
+<body class="stage">
+<main class="wrap" style="min-height:100vh;display:grid;place-content:center;text-align:center;gap:22px">
+  <h1 class="brand" style="font-size:clamp(40px,7vw,84px);text-shadow:0 6px 0 var(--mag)">מי באמת מכיר את הקהל?</h1>
+  <p class="muted">מסך הקהל · Walking Skeleton</p>
+  <div><span class="status" id="rt"><i></i><span>מתחבר…</span></span></div>
+  <section id="out" aria-live="polite" style="min-height:80px"></section>
+</main>
+<script type="module">
+  import { showBroadcasts } from "./js/skeleton.js";
+  showBroadcasts(document.getElementById("rt"), document.getElementById("out"));
+</script>
+</body>
+</html>

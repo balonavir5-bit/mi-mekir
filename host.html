@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
+</head>
+<body style="background:var(--deep)">
+<main class="wrap" style="display:grid;gap:18px">
+  <h1 style="font-size:32px">קונסולת המנחה</h1>
+  <p class="muted">Walking Skeleton: בדיקה שהשרת, הנתונים וזמן האמת מחוברים.</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <span class="status" id="api"><i></i><span>בודק שרת…</span></span>
+    <span class="status" id="rt"><i></i><span>מתחבר…</span></span>
+  </div>
+  <div><button class="btn" id="send">שלח הודעת בדיקה לכל המסכים</button></div>
+  <section class="card" id="out" aria-live="polite"><p class="muted">ההודעה תופיע כאן, במסך הקהל ובטלפונים</p></section>
+</main>
+<script type="module">
+  import { checkApi, showBroadcasts } from "./js/skeleton.js";
+  import { callApi } from "./js/api.js";
+  checkApi(document.getElementById("api"));
+  showBroadcasts(document.getElementById("rt"), document.getElementById("out"));
+  document.getElementById("send").addEventListener("click", async () => {
+    const r = await callApi("test_broadcast");
+    if (!r.ok) document.getElementById("out").textContent = "✕ השליחה נכשלה: " + (r.error || "");
+  });
+</script>
+</body>
+</html>

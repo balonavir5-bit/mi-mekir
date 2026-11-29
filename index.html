@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<title>מי באמת מכיר את הקהל? · שחקן</title>
+</head>
+<body>
+<main class="wrap" style="max-width:420px;text-align:center;display:grid;gap:18px">
+  <h1 class="brand" style="font-size:34px">מי באמת מכיר את הקהל?</h1>
+  <p class="muted">טלפון השחקן · Walking Skeleton</p>
+  <div><span class="status" id="api"><i></i><span>בודק שרת…</span></span></div>
+  <div><span class="status" id="rt"><i></i><span>מתחבר…</span></span></div>
+  <section class="card" id="out" aria-live="polite"><p class="muted">ממתינים להודעה מהמנחה</p></section>
+</main>
+<script type="module">
+  import { checkApi, showBroadcasts } from "./js/skeleton.js";
+  checkApi(document.getElementById("api"));
+  showBroadcasts(document.getElementById("rt"), document.getElementById("out"));
+</script>
+</body>
+</html>
