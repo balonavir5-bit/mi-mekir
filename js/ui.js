@@ -39,7 +39,7 @@ const ERRORS = {
 };
 
 export function errorText(code) {
-  return ERRORS[code] || "משהו השתבש. נסו שוב.";
+  return ERRORS[code] || `משהו השתבש. נסו שוב. (${code || "unknown"})`;
 }
 
 export function codeFromUrl() {
