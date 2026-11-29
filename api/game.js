@@ -7,6 +7,10 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 const MAX_BODY_CHARS = 5000;
 const MAX_PLAYERS = 50;
 
+// סדר השלבים בכל שאלה. ניקוד ו-Leaderboard יתווספו ב-Milestone 4.
+const PHASES = ["question_ready", "answering", "answering_ended", "betting", "betting_ended", "reveal_bets", "reveal_truth"];
+const phaseAt = (p) => PHASES.indexOf(p);
+
 // ---------- עזרים ----------
 
 function cors(res) {
@@ -63,6 +67,8 @@ async function broadcast(code, event, payload) {
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const cleanCode = (c) => String(c || "").replace(/\D/g, "").slice(0, 6);
+const qKey = (i) => `q${i}`;
+const nowIso = () => new Date().toISOString();
 
 function cleanNickname(n) {
   const s = String(n || "").replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim();
@@ -71,58 +77,229 @@ function cleanNickname(n) {
   return s;
 }
 
+const GAME_FIELDS = "id,name,code,status,question_ids,current_index,phase,phase_started_at,phase_ends_at,player_count_at_start,current_round";
+
 async function getGame(code) {
   const c = cleanCode(code);
   if (c.length !== 6) throw new ApiError("game_not_found", 404);
-  const { data } = await db("GET", `games?code=eq.${c}&select=id,name,code,status&limit=1`);
+  const { data } = await db("GET", `games?code=eq.${c}&select=${GAME_FIELDS}&limit=1`);
   if (!data?.length) throw new ApiError("game_not_found", 404);
   return data[0];
 }
 
-async function listPlayers(gameId) {
-  const { data } = await db("GET", `players?game_id=eq.${gameId}&select=id,nickname,joined_at&order=joined_at.asc,id.asc`);
+async function listPlayers(gameId, fields = "id,nickname,joined_at") {
+  const { data } = await db("GET", `players?game_id=eq.${gameId}&select=${fields}&order=joined_at.asc,id.asc`);
   return data || [];
+}
+
+async function getPlayer(game, token) {
+  const hash = sha256(String(token || ""));
+  const { data } = await db("GET", `players?game_id=eq.${game.id}&token_hash=eq.${hash}&select=id,nickname,rounds,total_score&limit=1`);
+  if (!data?.length) throw new ApiError("player_not_found", 404);
+  return data[0];
+}
+
+async function getQuestion(game) {
+  const id = (game.question_ids || [])[game.current_index];
+  if (!id) return null;
+  const { data } = await db("GET", `questions?id=eq.${id}&select=id,text,type,options,correct_option,bet_ranges,answer_seconds,bet_seconds,base_points&limit=1`);
+  return data?.[0] || null;
+}
+
+// ---------- חישובים (בקוד, לא במודל) ----------
+
+// ארבעה טווחים בלי חפיפה, מ-0 ועד מספר השחקנים. האחרון פתוח: "X+".
+export function autoRanges(n) {
+  const size = Math.max(1, Math.ceil((Math.max(n, 3) + 1) / 4));
+  return [0, 1, 2, 3].map((k) => ({ min: k * size, max: k === 3 ? null : k * size + size - 1 }));
+}
+
+const inRange = (x, r) => x >= r.min && (r.max === null || x <= r.max);
+
+function isCorrectAnswer(q, answer) {
+  return q.type === "knowledge" ? answer === q.correct_option : answer === 0; // 0 = "כן"
+}
+
+// המידע הציבורי בלבד. לעולם לא כולל תשובה של שחקן מסוים או את התשובה הנכונה לפני החשיפה.
+function publicView(game, q, extra = {}) {
+  const p = phaseAt(game.phase);
+  const round = game.current_round || {};
+  const view = {
+    status: game.status,
+    phase: game.status === "live" ? game.phase : null,
+    index: game.current_index,
+    total: (game.question_ids || []).length,
+    phase_ends_at: game.phase_ends_at,
+    duration: game.phase_ends_at && game.phase_started_at
+      ? Math.round((Date.parse(game.phase_ends_at) - Date.parse(game.phase_started_at)) / 1000) : null,
+    server_now: nowIso(),
+    ...extra,
+  };
+  if (game.status === "live" && q && p >= phaseAt("answering")) {
+    view.question = { text: q.text, type: q.type, options: q.options };
+  }
+  if (p >= phaseAt("betting")) view.ranges = round.ranges;
+  if (p >= phaseAt("reveal_bets")) view.bets = round.bets;
+  if (p >= phaseAt("reveal_truth")) {
+    view.truth = round.truth;
+    view.correct_range = round.correct_range;
+    view.winners = round.winners;
+    if (q?.type === "knowledge") view.correct_option = q.correct_option;
+  }
+  return view;
+}
+
+async function countSubmitted(game, field) {
+  const { data } = await db("GET", `players?game_id=eq.${game.id}&rounds->${qKey(game.current_index)}->>${field}=not.is.null&select=id`);
+  return data?.length || 0;
+}
+
+// מעבר מצב מותנה: מתבצע רק אם המשחק עדיין בשלב from. מחזיר את המשחק המעודכן, או null.
+async function transition(game, from, patch) {
+  const { data } = await db(
+    "PATCH", `games?id=eq.${game.id}&phase=eq.${from}&current_index=eq.${game.current_index}`,
+    patch, "return=representation"
+  );
+  return data?.[0] ? { ...game, ...data[0] } : null;
+}
+
+async function announce(game, q) {
+  await broadcast(game.code, "state", publicView(game, q));
+}
+
+// ---------- שאלות דוגמה זמניות (עד מאגר השאלות ב-Milestone 5) ----------
+
+const SAMPLE_QUESTIONS = [
+  { text: "האם ישנת אי פעם לילה שלם על ערסל?", type: "yes_no", options: ["כן", "לא"] },
+  { text: "האם אכלת פעם פיצה עם אננס?", type: "yes_no", options: ["כן", "לא"] },
+  { text: "מה עיר הבירה של אוסטרליה?", type: "knowledge", options: ["סידני", "מלבורן", "קנברה", "פרת'"], correct_option: 2 },
+];
+
+async function sampleQuestionIds() {
+  let { data } = await db("GET", "questions?select=id&order=created_at.asc&limit=3");
+  if (!data || data.length < 3) {
+    await db("POST", "questions", SAMPLE_QUESTIONS.slice(data?.length || 0));
+    ({ data } = await db("GET", "questions?select=id&order=created_at.asc&limit=3"));
+  }
+  return data.map((r) => r.id);
 }
 
 // ---------- פעולות ----------
 
 const actions = {
   async ping() {
-    return { ok: true, time: new Date().toISOString() };
+    return { ok: true, time: nowIso() };
   },
 
-  // זמני עד Milestone 5 (אז ייכנס אימות מנחה): יוצר משחק בדיקה ב-Lobby.
+  // זמני עד Milestone 5 (אז ייכנס אימות מנחה): יוצר משחק בדיקה עם שלוש שאלות דוגמה.
   async host_create_test_game({ name }) {
     const gameName = String(name || "משחק בדיקה").slice(0, 60);
+    const question_ids = await sampleQuestionIds();
     for (let i = 0; i < 5; i++) {
       const code = String(randomInt(100000, 1000000));
-      const { status, data } = await db("POST", "games", { name: gameName, code, status: "lobby" }, "return=representation");
+      const { status, data } = await db("POST", "games", { name: gameName, code, status: "lobby", question_ids }, "return=representation");
       if (status !== 409) return { ok: true, code: data[0].code, name: data[0].name };
     }
     throw new ApiError("code_generation_failed", 500);
   },
 
-  // זמני עד Milestone 5: סוגר את הכניסה.
+  // זמני עד Milestone 5: סוגר את הכניסה ומכין את השאלה הראשונה.
   async host_start({ code }) {
     const game = await getGame(code);
-    if (game.status !== "lobby") return { ok: true, status: game.status };
+    if (game.status !== "lobby") return { ok: true, state: publicView(game, await getQuestion(game)) };
     const players = await listPlayers(game.id);
-    await db("PATCH", `games?id=eq.${game.id}&status=eq.lobby`, {
-      status: "live", started_at: new Date().toISOString(), player_count_at_start: players.length,
-    });
-    await broadcast(game.code, "game_started", { count: players.length });
-    return { ok: true, status: "live" };
+    const { data } = await db("PATCH", `games?id=eq.${game.id}&status=eq.lobby`, {
+      status: "live", started_at: nowIso(), player_count_at_start: players.length,
+      current_index: 0, phase: "question_ready", current_round: {}, phase_ends_at: null,
+    }, "return=representation");
+    const g = data?.[0] ? { ...game, ...data[0] } : game;
+    await broadcast(g.code, "game_started", { count: players.length });
+    await announce(g, await getQuestion(g));
+    return { ok: true, state: publicView(g, null) };
+  },
+
+  // זמני עד Milestone 5: מעבר לשלב הבא. to = השלב המבוקש.
+  async host_phase({ code, to }) {
+    let game = await getGame(code);
+    if (game.status !== "live") throw new ApiError("game_not_live", 409);
+    const q = await getQuestion(game);
+    if (!q) throw new ApiError("no_question", 409);
+    const now = Date.now();
+    let next = null;
+
+    if (to === "answering" && game.phase === "question_ready") {
+      next = await transition(game, "question_ready", {
+        phase: "answering", phase_started_at: new Date(now).toISOString(),
+        phase_ends_at: new Date(now + q.answer_seconds * 1000).toISOString(), current_round: {},
+      });
+    } else if (to === "betting" && game.phase === "answering_ended") {
+      const ranges = Array.isArray(q.bet_ranges) && q.bet_ranges.length === 4 ? q.bet_ranges : autoRanges(game.player_count_at_start || 0);
+      next = await transition(game, "answering_ended", {
+        phase: "betting", phase_started_at: new Date(now).toISOString(),
+        phase_ends_at: new Date(now + q.bet_seconds * 1000).toISOString(),
+        current_round: { ...game.current_round, ranges },
+      });
+    } else if (to === "reveal_bets" && game.phase === "betting_ended") {
+      const players = await listPlayers(game.id, "id,rounds");
+      const k = qKey(game.current_index);
+      const bets = [0, 0, 0, 0];
+      for (const p of players) { const b = p.rounds?.[k]?.bet; if (b !== undefined && b !== null) bets[b]++; }
+      next = await transition(game, "betting_ended", { phase: "reveal_bets", phase_ends_at: null, current_round: { ...game.current_round, bets } });
+    } else if (to === "reveal_truth" && game.phase === "reveal_bets") {
+      const players = await listPlayers(game.id, "id,rounds");
+      const k = qKey(game.current_index);
+      const truth = players.filter((p) => { const a = p.rounds?.[k]?.answer; return a !== undefined && a !== null && isCorrectAnswer(q, a); }).length;
+      const ranges = game.current_round.ranges;
+      const correct_range = ranges.findIndex((r) => inRange(truth, r));
+      const winners = players.filter((p) => p.rounds?.[k]?.bet === correct_range).length;
+      next = await transition(game, "reveal_bets", { phase: "reveal_truth", current_round: { ...game.current_round, truth, correct_range, winners } });
+    } else if (to === "next" && game.phase === "reveal_truth") {
+      const last = game.current_index + 1 >= (game.question_ids || []).length;
+      const { data } = await db("PATCH", `games?id=eq.${game.id}&phase=eq.reveal_truth&current_index=eq.${game.current_index}`,
+        last ? { status: "ended", ended_at: nowIso(), phase_ends_at: null }
+             : { current_index: game.current_index + 1, phase: "question_ready", current_round: {}, phase_ends_at: null },
+        "return=representation");
+      if (data?.[0]) next = { ...game, ...data[0] };
+    } else {
+      throw new ApiError("bad_transition", 409);
+    }
+
+    if (!next) { game = await getGame(code); return { ok: true, state: publicView(game, await getQuestion(game)) }; }
+    const nq = next.current_index === game.current_index ? q : await getQuestion(next);
+    await announce(next, nq);
+    return { ok: true, state: publicView(next, nq) };
+  },
+
+  // נעילת שלב בסוף הזמן. נקרא מהקונסולה ומגיבוי במסך הקהל. Idempotent.
+  // force = נעילה מוקדמת בלחיצת המנחה (זמני עד Milestone 5 בלי אימות).
+  async host_lock({ code, force }) {
+    const game = await getGame(code);
+    const map = { answering: "answering_ended", betting: "betting_ended" };
+    const to = map[game.phase];
+    if (game.status !== "live" || !to) return { ok: true, locked: false };
+    const ends = Date.parse(game.phase_ends_at || 0);
+    if (!force && Date.now() < ends - 300) return { ok: true, locked: false, too_early: true };
+    const next = await transition(game, game.phase, { phase: to, phase_ends_at: new Date(Math.min(Date.now(), ends)).toISOString() });
+    if (next) await announce(next, await getQuestion(next));
+    return { ok: true, locked: !!next };
   },
 
   async public_state({ code }) {
     const game = await getGame(code);
     const players = await listPlayers(game.id);
+    const q = await getQuestion(game);
+    const extra = { count: players.length };
+    if (game.status === "live") {
+      extra.answered = await countSubmitted(game, "answer");
+      extra.bet_count = await countSubmitted(game, "bet");
+    }
     return {
       ok: true,
       game: { name: game.name, code: game.code, status: game.status },
       count: players.length,
       players: players.map((p) => p.nickname),
       max: MAX_PLAYERS,
+      state: publicView(game, q, extra),
     };
   },
 
@@ -135,18 +312,13 @@ const actions = {
     if (before.length >= MAX_PLAYERS) throw new ApiError("game_full", 409);
 
     const token = randomBytes(24).toString("base64url");
-    const { status, data } = await db(
-      "POST", "players",
-      { game_id: game.id, nickname: nick, token_hash: sha256(token) },
-      "return=representation"
-    );
+    const { status, data } = await db("POST", "players", { game_id: game.id, nickname: nick, token_hash: sha256(token) }, "return=representation");
     if (status === 409) throw new ApiError("nickname_taken", 409);
     const me = data[0];
 
     // בדיקה אחרי הכתיבה: אם בו-זמנית נכנסו יותר מ-50, המאוחרים יוצאים.
     const after = await listPlayers(game.id);
-    const place = after.findIndex((p) => p.id === me.id);
-    if (place >= MAX_PLAYERS) {
+    if (after.findIndex((p) => p.id === me.id) >= MAX_PLAYERS) {
       await db("DELETE", `players?id=eq.${me.id}`);
       throw new ApiError("game_full", 409);
     }
@@ -155,19 +327,55 @@ const actions = {
     return { ok: true, token, nickname: nick, game: { name: game.name, code: game.code, status: game.status }, count: after.length };
   },
 
-  // חזרה אחרי רענון או ניתוק. ההשלמה המלאה ב-Milestone 6.
+  // חזרה אחרי רענון או ניתוק: המצב הציבורי, ועוד מה שהשחקן עצמו בחר בשאלה הנוכחית.
   async rejoin({ code, token }) {
     const game = await getGame(code);
-    const hash = sha256(String(token || ""));
-    const { data } = await db("GET", `players?game_id=eq.${game.id}&token_hash=eq.${hash}&select=nickname,total_score&limit=1`);
-    if (!data?.length) throw new ApiError("player_not_found", 404);
+    const me = await getPlayer(game, token);
     const players = await listPlayers(game.id);
+    const mine = me.rounds?.[qKey(game.current_index)] || {};
     return {
-      ok: true, nickname: data[0].nickname, score: data[0].total_score,
+      ok: true, nickname: me.nickname, score: me.total_score,
       game: { name: game.name, code: game.code, status: game.status }, count: players.length,
+      state: publicView(game, await getQuestion(game)),
+      mine: { answer: mine.answer ?? null, bet: mine.bet ?? null },
     };
   },
+
+  async submit_answer({ code, token, option }) {
+    return submit(code, token, "answer", "answering", option);
+  },
+
+  async submit_bet({ code, token, option }) {
+    return submit(code, token, "bet", "betting", option);
+  },
 };
+
+// שמירת תשובה או הימור: פעם אחת בלבד, רק בשלב הנכון ורק לפני זמן הסיום של השרת.
+async function submit(code, token, field, phase, option) {
+  const game = await getGame(code);
+  if (game.status !== "live" || game.phase !== phase) throw new ApiError("phase_closed", 409);
+  const now = Date.now();
+  if (now > Date.parse(game.phase_ends_at)) throw new ApiError("time_up", 409);
+
+  const q = await getQuestion(game);
+  const max = field === "bet" ? 4 : (q.options || []).length;
+  const opt = Number(option);
+  if (!Number.isInteger(opt) || opt < 0 || opt >= max) throw new ApiError("bad_option");
+
+  const me = await getPlayer(game, token);
+  const k = qKey(game.current_index);
+  if (me.rounds?.[k]?.[field] !== undefined && me.rounds?.[k]?.[field] !== null) return { ok: true, already: true, option: me.rounds[k][field] };
+
+  const entry = { ...(me.rounds?.[k] || {}), [field]: opt, [`${field}_at`]: new Date(now).toISOString(), [`${field}_ms`]: now - Date.parse(game.phase_started_at) };
+  const rounds = { ...(me.rounds || {}), [k]: entry };
+  // עדכון מותנה: רק אם השדה עדיין ריק. לחיצה כפולה לא תיכתב פעמיים.
+  const { data } = await db("PATCH", `players?id=eq.${me.id}&rounds->${k}->>${field}=is.null`, { rounds }, "return=representation");
+  if (!data?.length) return { ok: true, already: true };
+
+  const n = await countSubmitted(game, field);
+  await broadcast(game.code, "counts", field === "answer" ? { answered: n } : { bet_count: n });
+  return { ok: true, option: opt };
+}
 
 // ---------- נקודת הכניסה ----------
 

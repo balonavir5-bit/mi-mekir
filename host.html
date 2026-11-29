@@ -13,7 +13,7 @@
 <body style="background:var(--deep)">
 <main class="wrap" style="display:grid;gap:18px">
   <h1 style="font-size:32px">קונסולת המנחה</h1>
-  <p class="muted">Milestone 2: משחק בדיקה זמני. כניסה עם סיסמה ומאגר שאלות יגיעו ב-Milestone 5.</p>
+  <p class="muted">משחק בדיקה זמני עם 3 שאלות דוגמה. כניסה עם סיסמה ומאגר שאלות יגיעו ב-Milestone 5.</p>
 
   <section class="card" id="create" style="display:grid;gap:12px">
     <label class="lbl" for="name">שם המשחק</label>
@@ -31,8 +31,31 @@
       <a class="btn ghost" id="openScreen" target="_blank" rel="noopener">פתח מסך קהל ↗</a>
       <button class="btn teal" id="start">התחל משחק (סגור כניסה)</button>
     </div>
-    <div style="display:flex;gap:14px;align-items:baseline"><b id="count" class="ltr" style="font:900 40px Rubik">0</b><span class="muted">שחקנים מחוברים</span></div>
-    <div class="avs" id="avs" style="justify-content:flex-start"></div>
+    <div id="lobbyInfo" style="display:grid;gap:10px">
+      <div style="display:flex;gap:14px;align-items:baseline"><b id="count" class="ltr" style="font:900 40px Rubik">0</b><span class="muted">שחקנים מחוברים</span></div>
+      <div class="avs" id="avs" style="justify-content:flex-start"></div>
+    </div>
+  </section>
+
+  <section class="card hidden" id="control" style="display:grid;gap:16px" aria-live="polite">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+      <h2 style="font-size:22px" id="qtitle"></h2>
+      <span class="ltr" id="clock" style="font:900 34px Rubik;color:var(--sun)"></span>
+    </div>
+    <p id="qtext" style="font-size:20px"></p>
+    <div class="stats">
+      <div class="stat"><b class="ltr" id="sPlayers">0</b><small>מחוברים</small></div>
+      <div class="stat"><b class="ltr" id="sAns">0</b><small>ענו</small></div>
+      <div class="stat"><b class="ltr" id="sBets">0</b><small>הימרו</small></div>
+      <div class="stat"><b class="ltr" id="sLeft">–</b><small>נשארו</small></div>
+    </div>
+    <p class="alert hidden" id="lowAlert">⚠ פחות ממחצית השחקנים ענו. אפשר לחכות, או לנעול ולהמשיך.</p>
+    <p id="reveal" class="muted"></p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <button class="btn" id="nextBtn"></button>
+      <button class="btn ghost hidden" id="lockBtn">נעל עכשיו</button>
+    </div>
+    <p class="errt" id="cerr" role="alert"></p>
   </section>
 </main>
 <script type="module" src="js/host.js"></script>

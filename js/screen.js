@@ -1,9 +1,14 @@
 import { callApi } from "./api.js";
 import { listenToGame } from "./realtime.js";
 import { avatar, bump, codeFromUrl } from "./ui.js";
+import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock } from "./game-ui.js";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
+let state = null;
+let counts = { count: 0, answered: 0, bet_count: 0 };
+let ring = null;
+let lastIndex = -1;
 
 function renderQr(url) {
   if (!window.qrcode) { $("qr").textContent = url; $("qr").style.lineHeight = "1.4"; return; }
@@ -13,10 +18,124 @@ function renderQr(url) {
   $("qr").innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
 }
 
-function showStarted(count) {
+function setBg(kind) {
+  document.body.classList.remove("ph-quiet", "ph-truth");
+  if (kind) document.body.classList.add("ph-" + kind);
+}
+
+// רצועת רסטר נקודות שעוברת על המסך במעבר בין שאלות.
+function band() {
+  const b = h("div", { class: "dots-band", "aria-hidden": "true" });
+  document.body.append(b);
+  setTimeout(() => b.remove(), 950);
+}
+
+// גיבוי לנעילה: כשהזמן נגמר, גם מסך הקהל מבקש לנעול.
+function lockSoon() {
+  setTimeout(() => callApi("host_lock", { code }), 700 + Math.random() * 600);
+}
+
+function top() {
+  return h("div", { style: "display:flex;justify-content:space-between;font:700 18px Rubik;color:var(--lav)" },
+    h("span", {}, "שאלה ", h("span", { class: "ltr" }, `${state.index + 1}/${state.total}`)), h("span", {}, $("gname").textContent));
+}
+
+async function render() {
+  const s = state;
+  const box = $("round");
+  if (ring) { ring.stop?.(); ring = null; }
+  box.replaceChildren();
+  box.classList.remove("screen-in"); void box.offsetWidth; box.classList.add("screen-in");
+
+  if (s.status === "lobby") return;
   $("lobby").classList.add("hidden");
-  $("started").classList.remove("hidden");
-  $("count2").textContent = count;
+  $("started").classList.add("hidden");
+  box.classList.remove("hidden");
+
+  if (s.status === "ended") {
+    setBg("truth");
+    box.append(h("div", { style: "text-align:center;display:grid;gap:16px" },
+      h("h1", { class: "brand", style: "font-size:clamp(56px,9vw,110px);text-shadow:0 6px 0 var(--mag)" }, "המשחק נגמר!"),
+      h("p", { class: "muted", style: "font-size:24px" }, "ניקוד ו\"אלוף הערב\" יגיעו בשלבי הבנייה הבאים.")));
+    return;
+  }
+
+  const q = s.question;
+  const p = s.phase;
+  if (s.index !== lastIndex) { if (lastIndex !== -1) band(); lastIndex = s.index; }
+  box.append(top());
+
+  if (p === "question_ready") {
+    setBg(null);
+    box.append(h("div", { style: "text-align:center;display:grid;gap:18px;padding:8vh 0" },
+      h("p", { style: "font:800 28px Rubik;color:var(--sun)" }, "שאלה ", h("span", { class: "ltr" }, `${s.index + 1}`), " מתוך ", h("span", { class: "ltr" }, `${s.total}`)),
+      h("h1", { class: "brand", style: "font-size:clamp(48px,8vw,96px)" }, "מתכוננים…")));
+    return;
+  }
+
+  if (p === "answering" || p === "answering_ended") {
+    setBg(p === "answering_ended" ? "quiet" : null);
+    const live = p === "answering";
+    if (live) ring = timerRing(s.phase_ends_at, s.duration || 15, lockSoon);
+    box.append(
+      h("span", { class: "tag", style: "justify-self:center" }, live ? "שלב 1 · עונים" : "התשובות ננעלו"),
+      h("h1", { style: "font-size:clamp(34px,5vw,64px);text-align:center;line-height:1.2" }, q.text),
+      h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
+        ring || h("div", { class: "tile", style: "background:var(--sun)" }, "🔒"),
+        h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "ans", class: "ltr" }, `${counts.answered}/${counts.count}`), " ענו")));
+    return;
+  }
+
+  if (p === "betting" || p === "betting_ended") {
+    const live = p === "betting";
+    setBg(live ? null : "quiet");
+    if (live) ring = timerRing(s.phase_ends_at, s.duration || 15, lockSoon);
+    const opts = h("div", { class: "opts grid2" });
+    s.ranges.forEach((r, i) => opts.append(h("div", { class: `opt c${i}`, style: "font-size:clamp(26px,3.4vw,44px);cursor:default" }, shape(i), h("span", { class: "ltr" }, rangeLabel(r)))));
+    box.append(
+      h("span", { class: "tag", style: "justify-self:center;background:var(--mag);color:var(--deep)" }, live ? "שלב 2 · הימור" : "ההימורים ננעלו!"),
+      h("h1", { style: "font-size:clamp(32px,4.6vw,58px);text-align:center" }, betPrompt(q), live ? " תהמרו עכשיו!" : ""),
+      opts,
+      h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
+        ring || "", h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "bets", class: "ltr" }, `${counts.bet_count}/${counts.count}`), " הימרו")));
+    return;
+  }
+
+  if (p === "reveal_bets" || p === "reveal_truth") {
+    const truth = p === "reveal_truth";
+    setBg(truth ? "truth" : "quiet");
+    if (truth) {
+      const num = h("div", { class: "truth ltr" }, "0");
+      const chip = h("div", { class: `chip c${s.correct_range} hidden`, style: "font-size:clamp(20px,2.4vw,30px);padding:10px 24px;justify-self:center" },
+        shape(s.correct_range), "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(s.ranges[s.correct_range])), " ✓");
+      const winners = h("p", { class: "muted hidden", style: "font-size:24px" }, h("span", { class: "ltr" }, String(s.winners)), " שחקנים צדקו!");
+      box.append(h("div", { style: "text-align:center;display:grid;gap:14px" },
+        h("p", { style: "font:700 clamp(24px,3vw,36px) Rubik" }, q.type === "knowledge" ? `כמה באמת ענו נכון? (${q.options[s.correct_option]})` : 'כמה באמת ענו "כן"?'),
+        num, chip, winners));
+      await wait(900); // שנייה של שקט לפני המספר
+      await countUp(num, s.truth);
+      chip.classList.remove("hidden"); chip.classList.add("rise");
+      await wait(500);
+      winners.classList.remove("hidden"); winners.classList.add("rise");
+      return;
+    }
+    const max = Math.max(1, ...s.bets);
+    const bars = h("div", { class: "bars" });
+    s.bets.forEach((v, i) => bars.append(h("div", { class: `bar c${i}`, style: `--h:${Math.max(3, Math.round((v / max) * 85))}%;--d:${i * 0.12}s` }, h("b", { class: "ltr" }, String(v)))));
+    const legend = h("div", { class: "legend" });
+    s.ranges.forEach((r, i) => legend.append(h("span", {}, h("i", { class: `c${i}`, style: "background:none;display:inline-flex" }, shape(i)), h("span", { class: "ltr" }, rangeLabel(r)))));
+    legend.querySelectorAll("i").forEach((el, i) => (el.style.color = ["var(--mag)", "var(--sun)", "var(--teal)", "var(--orange)"][i]));
+    box.append(h("h1", { style: "font-size:clamp(30px,4vw,52px);text-align:center" }, "גרף ההימורים"), bars, legend);
+  }
+}
+
+function setState(s) {
+  syncClock(s.server_now);
+  if (s.answered !== undefined) counts.answered = s.answered;
+  if (s.bet_count !== undefined) counts.bet_count = s.bet_count;
+  if (s.index !== state?.index) { counts.answered = s.answered ?? 0; counts.bet_count = s.bet_count ?? 0; }
+  state = s;
+  render();
 }
 
 async function init() {
@@ -34,18 +153,25 @@ async function init() {
   $("gname").textContent = r.game.name;
   $("code").textContent = r.game.code;
   $("count").textContent = r.count;
+  counts.count = r.count;
   r.players.forEach((n) => $("avs").appendChild(avatar(n)));
   renderQr(new URL(`index.html?code=${r.game.code}`, location.href).href);
 
   if (r.game.status === "lobby") $("lobby").classList.remove("hidden");
-  else showStarted(r.count);
+  else setState(r.state);
 
   listenToGame(code, (event, payload) => {
     if (event === "player_joined") {
+      counts.count = payload.count;
       bump($("count"), payload.count);
       $("avs").appendChild(avatar(payload.nickname, { pop: true }));
     }
-    if (event === "game_started") showStarted(payload.count);
+    if (event === "game_started") { counts.count = payload.count; $("lobby").classList.add("hidden"); }
+    if (event === "state") setState(payload);
+    if (event === "counts") {
+      if (payload.answered !== undefined) { counts.answered = payload.answered; const el = $("ans"); if (el) bump(el, `${counts.answered}/${counts.count}`); }
+      if (payload.bet_count !== undefined) { counts.bet_count = payload.bet_count; const el = $("bets"); if (el) bump(el, `${counts.bet_count}/${counts.count}`); }
+    }
   });
 }
 

@@ -10,7 +10,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל?</title>
 </head>
-<body>
+<body class="player">
 <main class="wrap" style="max-width:420px;min-height:100vh;display:flex;flex-direction:column;gap:16px;text-align:center;padding-top:28px">
   <p class="muted" style="font:700 14px Rubik">מי באמת מכיר את הקהל?</p>
 
@@ -38,6 +38,9 @@
     <p class="muted" id="waitText">מחכים לשאר השחקנים…<br>המשחק יתחיל כשהמנחה ילחץ התחל.</p>
     <div class="card" style="width:100%"><b id="count" class="ltr" style="font:900 36px Rubik">0</b><div class="muted">שחקנים מחוברים</div></div>
   </section>
+
+  <!-- מסך המשחק: נבנה מחדש בכל שלב -->
+  <section id="play" class="hidden" style="display:flex;flex-direction:column;gap:16px;align-items:center;flex:1" aria-live="polite"></section>
 </main>
 <script type="module" src="js/player.js"></script>
 </body>

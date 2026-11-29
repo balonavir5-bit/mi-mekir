@@ -58,3 +58,63 @@ h1,h2,h3{font-family:"Rubik",sans-serif;line-height:1.1}
 .qr{background:var(--cream);color:var(--night);font:700 16px Rubik;word-break:break-all;border-radius:24px;padding:16px;box-shadow:0 10px 0 #120830;line-height:0}
 .qr svg{width:100%;height:auto;display:block}
 .qr svg path,.qr svg rect[fill="black"]{fill:var(--night)}
+
+/* ---------- Milestone 3: סבב משחק ---------- */
+@property --p{syntax:'<number>';inherits:false;initial-value:100}
+.tring{--c:var(--teal);--bgc:var(--night);width:120px;height:120px;border-radius:50%;display:grid;place-items:center;position:relative;margin-inline:auto;
+  background:conic-gradient(var(--c) calc(var(--p)*1%),rgba(255,255,255,.16) 0);transition:--p .2s linear}
+.tring::before{content:"";position:absolute;inset:11px;border-radius:50%;background:var(--bgc)}
+.tring b{position:relative;font:900 46px "Rubik"}
+.tring.hot{--c:var(--orange);animation:beat .5s ease-in-out infinite alternate}
+@keyframes beat{to{transform:scale(1.07)}}
+.ring-sun{--c:var(--sun)}
+.c0{background:var(--mag);color:var(--deep)}.c1{background:var(--sun);color:var(--night)}
+.c2{background:var(--teal);color:var(--night)}.c3{background:var(--orange);color:var(--night)}
+.opt{appearance:none;border:0;cursor:pointer;width:100%;display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:18px;
+  font:800 22px "Rubik";box-shadow:0 6px 0 rgba(0,0,0,.3);transition:transform .12s,box-shadow .12s}
+.opt svg{width:24px;height:24px;flex:none}
+.opt:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.3)}
+.opt.sel{outline:4px solid var(--cream);outline-offset:3px;animation:pop .4s var(--spring)}
+.opt[disabled]{cursor:default}
+.opt.dim{opacity:.45}
+.yn{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%}
+.yn .opt{justify-content:center;font-size:30px;padding:28px 0}
+.opts{display:grid;gap:12px;width:100%}
+.opts.grid2{grid-template-columns:1fr 1fr}
+.chip{display:inline-flex;gap:8px;align-items:center;font:800 15px "Rubik";padding:5px 14px;border-radius:99px}
+.chip svg{width:16px;height:16px}
+.shake svg{animation:shake .45s .1s}
+@keyframes shake{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+/* רקעים לפי שלב, בטלפון */
+body.player{transition:background .4s}
+body.player.ph-betting{background:linear-gradient(180deg,#FF2E88,#c41a6c 75%)}
+body.player.ph-betting .tring{--bgc:#d9246f}
+body.player.ph-locked{background:linear-gradient(180deg,#12C9B5,#0a9384)}
+body.player.ph-locked,body.player.ph-betting{color:var(--deep)}
+body.player.ph-locked .muted,body.player.ph-betting .muted{color:var(--deep);opacity:.85}
+body.player.ph-quiet{background:var(--deep)}
+/* מסך הקהל */
+body.stage.ph-quiet::before{opacity:0}
+body.stage::before{transition:opacity .6s}
+body.stage.ph-truth::before{background:repeating-conic-gradient(from 0deg at 50% 100%,rgba(255,197,49,.16) 0 6deg,transparent 6deg 14deg)}
+.bars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,2vw,28px);height:clamp(220px,42vh,420px);align-items:end;border-bottom:3px solid rgba(255,244,226,.25)}
+.bar{position:relative;border-radius:16px 16px 6px 6px;height:var(--h);transform-origin:bottom;animation:grow .9s var(--spring) both;animation-delay:var(--d);
+  box-shadow:inset 0 -10px 0 rgba(0,0,0,.18),inset 0 6px 0 rgba(255,255,255,.25)}
+.bar b{position:absolute;inset:auto 0 calc(100% + 6px);text-align:center;font:800 clamp(20px,2.6vw,32px) "Rubik";color:var(--cream)}
+.bar.win{outline:4px solid var(--cream);outline-offset:4px}
+@keyframes grow{from{transform:scaleY(0)}}
+.legend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,2vw,28px);text-align:center;font:800 clamp(16px,2vw,24px) "Rubik";margin-top:10px}
+.legend span{display:flex;gap:8px;justify-content:center;align-items:center}
+.legend svg{width:20px;height:20px}
+.truth{font:900 clamp(120px,22vw,240px)/1 "Rubik"}
+.truth.landed{animation:pop .45s var(--spring)}
+.rise{animation:rise .5s .2s var(--spring) both}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+.dots-band{position:fixed;inset:0;pointer-events:none;background:var(--mag) radial-gradient(var(--night) 2.4px,transparent 2.8px) 0 0/16px 16px;
+  animation:band .9s ease-in-out both;z-index:10}
+@keyframes band{0%{transform:translateX(100%)}45%,55%{transform:none}100%{transform:translateX(-100%)}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.stat{background:var(--night);border-radius:16px;padding:12px;text-align:center}
+.stat small{display:block;color:var(--lav);font-size:14px}
+.stat b{font:900 32px "Rubik"}
+.alert{background:rgba(255,107,107,.15);border:2px solid var(--err);border-radius:14px;padding:10px 14px}

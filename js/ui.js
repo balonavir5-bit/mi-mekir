@@ -36,6 +36,11 @@ const ERRORS = {
   nickname_taken: "הכינוי כבר תפוס. בחרו כינוי אחר.",
   nickname_empty: "צריך לבחור כינוי.",
   nickname_too_long: "הכינוי ארוך מדי (עד 24 תווים).",
+  time_up: "הזמן נגמר. התשובה לא נקלטה.",
+  phase_closed: "השלב הזה כבר נסגר.",
+  bad_option: "הבחירה לא תקינה.",
+  bad_transition: "המשחק כבר עבר לשלב אחר. רעננו את הדף.",
+  game_not_live: "המשחק לא פעיל כרגע.",
 };
 
 export function errorText(code) {

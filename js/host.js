@@ -1,10 +1,129 @@
 import { callApi } from "./api.js";
 import { listenToGame } from "./realtime.js";
 import { avatar, bump, errorText } from "./ui.js";
+import { syncClock, remainingMs, rangeLabel } from "./game-ui.js";
 
-// Milestone 2: משחק בדיקה זמני, בלי כניסת מנחה. יוחלף ב-Milestone 5.
+// זמני עד Milestone 5: משחק בדיקה בלי כניסת מנחה.
 const $ = (id) => document.getElementById(id);
+const SAVED = "mmk:host";
 let code = null;
+let state = null;
+let counts = { count: 0, answered: 0, bet_count: 0 };
+let tick = null;
+let lockAsked = false;
+
+const NEXT = {
+  question_ready: ["answering", "הצג שאלה והתחל טיימר"],
+  answering_ended: ["betting", "פתח הימור"],
+  betting_ended: ["reveal_bets", "חשוף גרף"],
+  reveal_bets: ["reveal_truth", "חשוף אמת"],
+  reveal_truth: ["next", "שאלה הבאה"],
+};
+const PHASE_NAME = {
+  question_ready: "מוכן לשאלה", answering: "עונים", answering_ended: "התשובות ננעלו",
+  betting: "מהמרים", betting_ended: "ההימורים ננעלו", reveal_bets: "גרף ההימורים", reveal_truth: "האמת נחשפה",
+};
+
+function showStats() {
+  $("sPlayers").textContent = counts.count;
+  $("sAns").textContent = counts.answered;
+  $("sBets").textContent = counts.bet_count;
+  const p = state?.phase;
+  const done = p === "betting" ? counts.bet_count : counts.answered;
+  $("sLeft").textContent = p === "answering" || p === "betting" ? Math.max(0, counts.count - done) : "–";
+  const low = (p === "answering_ended" || p === "answering") && counts.count > 0 && counts.answered < counts.count / 2;
+  $("lowAlert").classList.toggle("hidden", !(low && p === "answering_ended"));
+}
+
+function runClock() {
+  clearInterval(tick);
+  $("clock").textContent = "";
+  if (state?.phase !== "answering" && state?.phase !== "betting") return;
+  lockAsked = false;
+  const step = () => {
+    const ms = remainingMs(state.phase_ends_at);
+    $("clock").textContent = `0:${String(Math.ceil(ms / 1000)).padStart(2, "0")}`;
+    if (ms <= 0 && !lockAsked) { lockAsked = true; callApi("host_lock", { code }); }
+  };
+  step();
+  tick = setInterval(step, 250);
+}
+
+function render() {
+  const s = state;
+  $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : PHASE_NAME[s.phase] || "Lobby";
+  if (s.status === "lobby") return;
+  $("start").classList.add("hidden");
+  $("lobbyInfo").classList.add("hidden");
+  $("control").classList.remove("hidden");
+  $("cerr").textContent = "";
+
+  if (s.status === "ended") {
+    clearInterval(tick);
+    $("qtitle").textContent = "המשחק נגמר";
+    $("qtext").textContent = "ניקוד ולוח תוצאות יגיעו ב-Milestone 4.";
+    $("reveal").textContent = "";
+    $("clock").textContent = "";
+    $("nextBtn").classList.add("hidden");
+    $("lockBtn").classList.add("hidden");
+    return;
+  }
+
+  $("qtitle").textContent = `שאלה ${s.index + 1} מתוך ${s.total}`;
+  $("qtext").textContent = s.question ? s.question.text : "השאלה תוצג לקהל כשתלחצו על הכפתור.";
+  const live = s.phase === "answering" || s.phase === "betting";
+  $("lockBtn").classList.toggle("hidden", !live);
+  const nx = NEXT[s.phase];
+  $("nextBtn").classList.toggle("hidden", !nx);
+  if (nx) {
+    $("nextBtn").textContent = s.phase === "reveal_truth" && s.index + 1 >= s.total ? "סיים משחק" : nx[1];
+    $("nextBtn").dataset.to = nx[0];
+    $("nextBtn").disabled = false;
+  }
+  let info = "";
+  if (s.ranges) info = "טווחים: " + s.ranges.map((r) => "\u2066" + rangeLabel(r) + "\u2069").join(" · ");
+  if (s.bets) info += ` | הימורים: ${s.bets.join(" · ")}`;
+  if (s.phase === "reveal_truth") info += ` | האמת: ${s.truth}, צדקו: ${s.winners}`;
+  $("reveal").textContent = info;
+  runClock();
+  showStats();
+}
+
+function setState(s) {
+  syncClock(s.server_now);
+  if (state && s.index !== state.index) { counts.answered = 0; counts.bet_count = 0; }
+  if (s.answered !== undefined) counts.answered = s.answered;
+  if (s.bet_count !== undefined) counts.bet_count = s.bet_count;
+  state = s;
+  render();
+}
+
+function openGame(name, gameCode) {
+  code = gameCode;
+  localStorage.setItem(SAVED, code);
+  $("create").classList.add("hidden");
+  $("live").classList.remove("hidden");
+  $("live").classList.add("screen-in");
+  $("gname").textContent = name;
+  $("gcode").textContent = code;
+  $("openScreen").href = `screen.html?code=${code}`;
+
+  listenToGame(code, (event, payload) => {
+    if (event === "player_joined") {
+      counts.count = payload.count;
+      bump($("count"), payload.count);
+      $("avs").appendChild(avatar(payload.nickname, { pop: true }));
+      showStats();
+    }
+    if (event === "game_started") counts.count = payload.count;
+    if (event === "state") setState(payload);
+    if (event === "counts") {
+      if (payload.answered !== undefined) counts.answered = payload.answered;
+      if (payload.bet_count !== undefined) counts.bet_count = payload.bet_count;
+      showStats();
+    }
+  });
+}
 
 $("new").addEventListener("click", async () => {
   $("err").textContent = "";
@@ -12,26 +131,38 @@ $("new").addEventListener("click", async () => {
   const r = await callApi("host_create_test_game", { name: $("name").value });
   $("new").disabled = false;
   if (!r.ok) { $("err").textContent = "✕ " + errorText(r.error); return; }
-  code = r.code;
-  $("create").classList.add("hidden");
-  $("live").classList.remove("hidden");
-  $("live").classList.add("screen-in");
-  $("gname").textContent = r.name;
-  $("gcode").textContent = r.code;
-  $("openScreen").href = `screen.html?code=${r.code}`;
-
-  listenToGame(code, (event, payload) => {
-    if (event === "player_joined") {
-      bump($("count"), payload.count);
-      $("avs").appendChild(avatar(payload.nickname, { pop: true }));
-    }
-    if (event === "game_started") $("phase").textContent = "המשחק התחיל";
-  });
+  openGame(r.name, r.code);
 });
 
 $("start").addEventListener("click", async () => {
   $("start").disabled = true;
   const r = await callApi("host_start", { code });
-  if (r.ok) { $("phase").textContent = "המשחק התחיל"; $("start").textContent = "הכניסה סגורה"; }
-  else $("start").disabled = false;
+  if (r.ok) setState(r.state);
+  else { $("start").disabled = false; $("err").textContent = "✕ " + errorText(r.error); }
 });
+
+$("nextBtn").addEventListener("click", async () => {
+  $("nextBtn").disabled = true;
+  const r = await callApi("host_phase", { code, to: $("nextBtn").dataset.to });
+  if (r.ok) setState(r.state);
+  else { $("nextBtn").disabled = false; $("cerr").textContent = "✕ " + errorText(r.error); }
+});
+
+$("lockBtn").addEventListener("click", async () => {
+  $("lockBtn").disabled = true;
+  await callApi("host_lock", { code, force: true });
+  $("lockBtn").disabled = false;
+});
+
+// רענון הדף באמצע משחק: חוזרים לאותו משחק.
+(async () => {
+  const saved = localStorage.getItem(SAVED);
+  if (!saved) return;
+  const r = await callApi("public_state", { code: saved });
+  if (!r.ok || r.game.status === "ended") { localStorage.removeItem(SAVED); return; }
+  counts.count = r.count;
+  $("count").textContent = r.count;
+  r.players.forEach((n) => $("avs").appendChild(avatar(n)));
+  openGame(r.game.name, r.game.code);
+  if (r.game.status !== "lobby") setState(r.state);
+})();
