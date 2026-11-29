@@ -28,9 +28,9 @@ class ApiError extends Error {
   }
 }
 
+// המפתחות החדשים של Supabase (sb_secret_...) אינם JWT, ולכן נשלחים רק בכותרת apikey.
 function secretHeaders(extra = {}) {
-  const key = process.env.SUPABASE_SECRET_KEY;
-  return { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...extra };
+  return { apikey: process.env.SUPABASE_SECRET_KEY, "Content-Type": "application/json", ...extra };
 }
 
 // קריאה ל-Supabase REST עם המפתח הסודי. מחזירה { status, data }.
