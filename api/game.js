@@ -170,8 +170,8 @@ async function announce(game, q) {
 // ---------- שאלות דוגמה זמניות (עד מאגר השאלות ב-Milestone 5) ----------
 
 const SAMPLE_QUESTIONS = [
-  { text: "האם ישנת אי פעם לילה שלם על ערסל?", type: "yes_no", options: ["כן", "לא"] },
-  { text: "האם אכלת פעם פיצה עם אננס?", type: "yes_no", options: ["כן", "לא"] },
+  { text: "האם ישנת אי פעם לילה שלם על ערסל?", type: "yes_no", options: ["כן", "לא"], correct_option: null },
+  { text: "האם אכלת פעם פיצה עם אננס?", type: "yes_no", options: ["כן", "לא"], correct_option: null },
   { text: "מה עיר הבירה של אוסטרליה?", type: "knowledge", options: ["סידני", "מלבורן", "קנברה", "פרת'"], correct_option: 2 },
 ];
 
