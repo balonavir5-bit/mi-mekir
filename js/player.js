@@ -1,7 +1,7 @@
-import { callApi } from "./api.js";
-import { listenToGame } from "./realtime.js";
-import { bump, errorText, codeFromUrl } from "./ui.js";
-import { h, shape, rangeLabel, betPrompt, timerRing, syncClock } from "./game-ui.js";
+import { callApi } from "./api.js?v=m3b";
+import { listenToGame } from "./realtime.js?v=m3b";
+import { bump, errorText, codeFromUrl } from "./ui.js?v=m3b";
+import { h, shape, rangeLabel, betPrompt, timerRing, syncClock } from "./game-ui.js?v=m3b";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -172,11 +172,30 @@ function showWaiting(nickname, count, status) {
   if (status !== "lobby") $("waitText").textContent = "המשחק התחיל! השאלות יגיעו בקרוב.";
 }
 
+const sameStep = (a, b) => a && b && a.status === b.status && a.phase === b.phase && a.index === b.index;
+
+// גיבוי לחיבור החי: אם הודעה מהשרת לא הגיעה, בודקים בעצמנו כל כמה שניות.
+async function poll() {
+  if (document.hidden || !token || state?.status === "ended") return;
+  const r = await callApi("rejoin", { code, token });
+  if (!r.ok || sameStep(r.state, state)) return;
+  if (r.state.status === "lobby") return;
+  if (r.state.index !== mine.index) mine = { index: r.state.index, answer: null, bet: null };
+  if (r.mine.answer !== null) mine.answer = r.mine.answer;
+  if (r.mine.bet !== null) mine.bet = r.mine.bet;
+  applyState(r.state);
+}
+
+let listening = false;
 function listen() {
+  if (listening) return;
+  listening = true;
   listenToGame(code, (event, payload) => {
     if (event === "player_joined") bump($("count"), payload.count);
     if (event === "state") applyState(payload);
   });
+  setInterval(poll, 4000);
+  document.addEventListener("visibilitychange", poll);
 }
 
 async function tryRejoin() {

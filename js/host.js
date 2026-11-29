@@ -1,7 +1,7 @@
-import { callApi } from "./api.js";
-import { listenToGame } from "./realtime.js";
-import { avatar, bump, errorText } from "./ui.js";
-import { syncClock, remainingMs, rangeLabel } from "./game-ui.js";
+import { callApi } from "./api.js?v=m3b";
+import { listenToGame } from "./realtime.js?v=m3b";
+import { avatar, bump, errorText } from "./ui.js?v=m3b";
+import { syncClock, remainingMs, rangeLabel } from "./game-ui.js?v=m3b";
 
 // זמני עד Milestone 5: משחק בדיקה בלי כניסת מנחה.
 const $ = (id) => document.getElementById(id);
@@ -107,6 +107,7 @@ function openGame(name, gameCode) {
   $("gname").textContent = name;
   $("gcode").textContent = code;
   $("openScreen").href = `screen.html?code=${code}`;
+  startPoll();
 
   listenToGame(code, (event, payload) => {
     if (event === "player_joined") {
@@ -123,6 +124,25 @@ function openGame(name, gameCode) {
       showStats();
     }
   });
+}
+
+// גיבוי לחיבור החי: בודקים את מצב המשחק כל כמה שניות.
+let polling = false;
+function startPoll() {
+  if (polling) return;
+  polling = true;
+  setInterval(async () => {
+    if (!code || document.hidden || state?.status === "ended") return;
+    const r = await callApi("public_state", { code });
+    if (!r.ok) return;
+    counts.count = r.count;
+    if (r.game.status === "lobby") { $("count").textContent = r.count; return; }
+    const s = r.state;
+    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index) {
+      counts.answered = s.answered ?? counts.answered; counts.bet_count = s.bet_count ?? counts.bet_count; showStats(); return;
+    }
+    setState(s);
+  }, 4000);
 }
 
 $("new").addEventListener("click", async () => {
