@@ -111,7 +111,8 @@ export function floatPoints(anchor, text) {
 
 // תג שינוי מיקום: ↑2 בטורקיז, ↓1 במג'נטה. בלי שינוי או בסבב הראשון: כלום.
 export function moveBadge(rank, prevRank) {
-  if (!prevRank || !rank || prevRank === rank) return "";
+  if (!prevRank || !rank) return "";
+  if (prevRank === rank) return h("span", { class: "mv same", "aria-label": "באותו מקום" }, "=");
   const up = prevRank > rank;
   return h("span", { class: "mv " + (up ? "up" : "down"), "aria-label": up ? `עלה ${prevRank - rank} מקומות` : `ירד ${rank - prevRank} מקומות` },
     up ? "↑" : "↓", h("span", { class: "ltr" }, String(Math.abs(prevRank - rank))));

@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m4";
-import { listenToGame } from "./realtime.js?v=m4";
-import { avatar, bump, errorText } from "./ui.js?v=m4";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m4";
+import { callApi } from "./api.js?v=m4b";
+import { listenToGame } from "./realtime.js?v=m4b";
+import { avatar, bump, errorText } from "./ui.js?v=m4b";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m4b";
 
 // זמני עד Milestone 5: משחק בדיקה בלי כניסת מנחה.
 const $ = (id) => document.getElementById(id);
@@ -58,11 +58,18 @@ async function loadRanking() {
   const r = await callApi("host_ranking", { code });
   if (!r.ok) return;
   const body = $("rankBody");
+  const res = (rd) => !rd ? h("span", { class: "res none" }, "–")
+    : rd.bet === null ? h("span", { class: "res none" }, "לא הימר/ה")
+    : rd.correct ? h("span", { class: "res ok" }, "✓ צדק/ה ", h("span", { class: "ltr" }, "+" + fmt(rd.points)))
+    : h("span", { class: "res no" }, "✗ לא צדק/ה");
+  const winners = r.ranking.filter((p) => p.round?.correct).length;
+  $("rankNote").textContent = state.status === "ended" ? "" : `בשאלה ${state.index + 1}: ${winners} מתוך ${r.ranking.length} צדקו.`;
   body.replaceChildren(...r.ranking.map((p) => h("tr", {},
-    h("td", { class: "num ltr" }, String(p.rank ?? "–")),
-    h("td", {}, p.nickname, " ", moveBadge(p.rank, p.prev_rank)),
-    h("td", { class: "num ltr" }, String(p.correct)),
-    h("td", { class: "num ltr", style: "color:var(--sun)" }, fmt(p.score)))));
+    h("td", { class: "num" }, String(p.rank ?? "–")),
+    h("td", {}, h("span", { style: "display:inline-flex;gap:8px;align-items:center" }, p.nickname, moveBadge(p.rank, p.prev_rank))),
+    h("td", {}, res(p.round)),
+    h("td", { class: "num" }, String(p.correct)),
+    h("td", { class: "num", style: "color:var(--sun)" }, fmt(p.score)))));
   $("rankCard").classList.remove("hidden");
 }
 

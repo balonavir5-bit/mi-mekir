@@ -127,7 +127,7 @@ body.stage.ph-truth::before{background:repeating-conic-gradient(from 0deg at 50%
   text-shadow:0 3px 0 var(--deep);pointer-events:none;animation:floatup 1.6s ease-out both}
 @keyframes floatup{0%{opacity:0;transform:translateY(10px) scale(.8)}20%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-70px)}}
 .mv{display:inline-flex;gap:2px;align-items:center;font:800 15px "Rubik";padding:3px 10px;border-radius:99px;transform:rotate(-4deg)}
-.mv.up{background:var(--teal);color:var(--night)}.mv.down{background:var(--mag);color:var(--deep)}
+.mv.up{background:var(--teal);color:var(--night)}.mv.same{background:var(--line);color:var(--cream)}.mv.down{background:var(--mag);color:var(--deep)}
 .lb{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%}
 .lb-row{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:14px;background:var(--night);
   border:3px solid var(--line);border-radius:20px;padding:10px 16px;box-shadow:0 6px 0 rgba(0,0,0,.28);
@@ -152,6 +152,9 @@ body.stage.ph-truth::before{background:repeating-conic-gradient(from 0deg at 50%
 .place b{font:900 30px "Rubik";color:var(--sun)}
 .hscore{font:800 14px "Rubik";background:rgba(0,0,0,.25);padding:2px 10px;border-radius:99px}
 table.rank{width:100%;border-collapse:collapse;font-size:16px}
-table.rank th,table.rank td{padding:8px 10px;text-align:start;border-bottom:1px solid var(--line)}
+table.rank th,table.rank td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);vertical-align:middle}
+table.rank td.num{unicode-bidi:isolate}
+.res{display:inline-flex;gap:6px;align-items:center;font:800 15px "Rubik";padding:3px 10px;border-radius:99px}
+.res.ok{background:var(--teal);color:var(--night)}.res.no{background:rgba(255,107,107,.18);color:var(--err)}.res.none{color:var(--lav)}
 table.rank th{color:var(--lav);font-weight:500;font-size:14px}
 table.rank td.num{font:800 16px "Rubik"}

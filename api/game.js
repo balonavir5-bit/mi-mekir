@@ -414,9 +414,17 @@ const actions = {
   // זמני עד Milestone 5 (אז יידרש אימות מנחה): הדירוג המלא לקונסולה.
   async host_ranking({ code }) {
     const game = await getGame(code);
-    const players = await listPlayers(game.id, "id,nickname,total_score,correct_count,total_bet_ms,rank,prev_rank");
+    const players = await listPlayers(game.id, "id,nickname,rounds,total_score,correct_count,total_bet_ms,rank,prev_rank");
+    const k = qKey(game.current_index);
     const list = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
-    return { ok: true, ranking: list.map((p) => ({ nickname: p.nickname, score: p.total_score, correct: p.correct_count, rank: p.rank, prev_rank: p.prev_rank ?? null })) };
+    return {
+      ok: true, index: game.current_index,
+      ranking: list.map((p) => {
+        const e = p.rounds?.[k];
+        const round = e && e.points !== undefined ? { correct: !!e.correct, points: e.points, bet: e.bet ?? null } : null;
+        return { nickname: p.nickname, score: p.total_score, correct: p.correct_count, rank: p.rank, prev_rank: p.prev_rank ?? null, round };
+      }),
+    };
   },
 
   async submit_answer({ code, token, option }) {
