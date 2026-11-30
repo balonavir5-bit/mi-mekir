@@ -1,0 +1,5 @@
+{
+  "functions": {
+    "api/game.js": { "maxDuration": 60 }
+  }
+}

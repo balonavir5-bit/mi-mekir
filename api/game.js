@@ -409,11 +409,21 @@ export function validateLines(raw, input, names = []) {
 
 // מודל ברירת מחדל: הכינוי "flash-latest" תמיד מצביע על גרסת Flash העדכנית, כך שהקוד לא נשבר כשגוגל מחליפה גרסה.
 // אם הוא לא זמין, מנסים מודל קבוע. אפשר לקבוע מודל אחר במשתנה GEMINI_MODEL ב-Vercel.
-const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-2.5-flash"].filter(Boolean))];
+// הסדר: קודם מודלים מהירים בלי "חשיבה" (שורות קצרות לא צריכות חשיבה, והיא מאטה מאוד).
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest"].filter(Boolean))];
+let goodModel = null; // המודל האחרון שעבד. מנסים אותו ראשון.
 
-async function callGemini(model, input) {
+// כיבוי או צמצום של "חשיבה", לפי דור המודל.
+function thinkingFor(model) {
+  if (/2\.5/.test(model)) return { thinkingBudget: 0 };
+  if (/gemini-3|latest/.test(model)) return { thinkingLevel: "low" };
+  return undefined;
+}
+
+async function callGemini(model, input, thinking = true) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 9000);
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  const tc = thinking ? thinkingFor(model) : undefined;
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
@@ -425,6 +435,7 @@ async function callGemini(model, input) {
         generationConfig: {
           temperature: 0.9, maxOutputTokens: 2048, responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: { lines: { type: "ARRAY", items: { type: "STRING" } } }, required: ["lines"] },
+          ...(tc ? { thinkingConfig: tc } : {}),
         },
       }),
     });
@@ -441,7 +452,7 @@ async function callGemini(model, input) {
     try { return { raw: JSON.parse(text), model }; } catch { return { error: "ai_bad_format", detail: `${model}: ${why || "empty"}` }; }
   } catch (e) {
     console.error("gemini", model, e.name);
-    return { error: "ai_unavailable", detail: `${model}: ${e.name === "AbortError" ? "timeout" : "network"}` };
+    return { error: "ai_unavailable", detail: `${model}: ${e.name === "AbortError" ? "timeout" : "network"}`, timeout: e.name === "AbortError" };
   } finally {
     clearTimeout(timer);
   }
@@ -449,13 +460,18 @@ async function callGemini(model, input) {
 
 async function askGemini(input) {
   if (!process.env.GEMINI_API_KEY) return { error: "ai_not_configured" };
+  const started = Date.now();
+  const models = goodModel ? [goodModel, ...GEMINI_MODELS().filter((m) => m !== goodModel)] : GEMINI_MODELS();
   let last = null;
-  for (const model of GEMINI_MODELS()) {
+  for (const model of models) {
+    if (Date.now() - started > 25000) break; // לא לחרוג מזמן הריצה של הפונקציה
     let r = await callGemini(model, input);
+    if (r.http === 400) r = await callGemini(model, input, false); // הגדרת "חשיבה" לא נתמכת במודל: בלעדיה
     if (r.error === "ai_rate_limited") { await new Promise((res) => setTimeout(res, 2500)); r = await callGemini(model, input); }
-    if (!r.error) return r;
+    if (!r.error) { goodModel = model; return r; }
     last = r;
-    if (r.http !== 404 && r.http !== 400) break; // מודל לא קיים או לא נתמך: מנסים את הבא. שגיאה אחרת: עוצרים.
+    // מודל לא קיים, לא נתמך, איטי מדי או עמוס: מנסים את הבא. מפתח שגוי (401/403): עוצרים.
+    if (r.http === 401 || r.http === 403) break;
   }
   return last;
 }
