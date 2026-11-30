@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m5c">
+<link rel="stylesheet" href="css/base.css?v=m5d">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -76,10 +76,15 @@
           <div class="stat"><b class="ltr" id="sLeft">–</b><small>נותר (שניות)</small></div>
           <div class="stat secret"><b class="ltr" id="sTruth">–</b><small id="sTruthLbl">האמת (סודי)</small></div>
         </div>
+        <div id="dist" class="dist hidden" aria-label="התפלגות התשובות, רק למנחה">
+          <p class="lbl" style="margin:0">התשובות של השחקנים <span class="muted">(רק אתם רואים)</span></p>
+          <div id="distRows" style="display:grid;gap:8px"></div>
+        </div>
         <p class="alert hidden" id="lowAlert">⚠ פחות ממחצית השחקנים ענו. אפשר לחכות, או לנעול ולהמשיך.</p>
         <p id="reveal" class="muted"></p>
         <div style="display:flex;gap:12px;flex-wrap:wrap">
           <button class="btn" id="nextBtn"></button>
+          <button class="btn ghost hidden" id="skipBtn">דלג לשאלה הבאה ←</button>
           <button class="btn ghost hidden" id="lockBtn">נעל עכשיו</button>
         </div>
         <p class="errt" id="cerr" role="alert"></p>
@@ -199,7 +204,7 @@
           <h2 style="font-size:22px">הפעלות אחרונות</h2>
           <button class="btn sm ghost" id="clearHistory" type="button">🗑 נקה היסטוריה</button>
         </div>
-        <p class="muted" style="font-size:14px">ניקוי מוחק את כל ההפעלות ואת נתוני השחקנים שלהן. הספרייה, מאגר השאלות ומשחק שרץ עכשיו לא נמחקים.</p>
+        <p class="muted" style="font-size:14px">ניקוי מוחק את כל ההפעלות ואת נתוני השחקנים שלהן. הספרייה, מאגר השאלות והמשחק שפתוח עכשיו בלשונית "משחק חי" לא נמחקים.</p>
         <ul class="glist" id="glist"></ul>
         <p class="errt" id="lerr" role="alert"></p>
       </section>
@@ -209,6 +214,6 @@
 
 <dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
 
-<script type="module" src="js/host.js?v=m5c"></script>
+<script type="module" src="js/host.js?v=m5d"></script>
 </body>
 </html>

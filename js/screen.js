@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m5c";
-import { listenToGame } from "./realtime.js?v=m5c";
-import { avatar, bump, codeFromUrl } from "./ui.js?v=m5c";
-import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock, leaderboard } from "./game-ui.js?v=m5c";
+import { callApi } from "./api.js?v=m5d";
+import { listenToGame, startPolling } from "./realtime.js?v=m5d";
+import { avatar, bump, codeFromUrl } from "./ui.js?v=m5d";
+import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock, leaderboard } from "./game-ui.js?v=m5d";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -170,15 +170,15 @@ async function init() {
   if (r.game.status === "lobby") $("lobby").classList.remove("hidden");
   else setState(r.state);
 
-  setInterval(async () => {
-    if (document.hidden || state?.status === "ended") return;
+  startPolling(async () => {
+    if (state?.status === "ended") return;
     const p = await callApi("public_state", { code });
     if (!p.ok || p.game.status === "lobby") return;
     const s = p.state;
     counts.count = p.count;
     if (state && s.status === state.status && s.phase === state.phase && s.index === state.index) return;
     setState(s);
-  }, 4000);
+  });
 
   listenToGame(code, (event, payload) => {
     if (event === "player_joined") {

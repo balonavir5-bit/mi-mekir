@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m5c";
-import { listenToGame } from "./realtime.js?v=m5c";
-import { bump, errorText, codeFromUrl } from "./ui.js?v=m5c";
-import { h, shape, rangeLabel, betPrompt, timerRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m5c";
+import { callApi } from "./api.js?v=m5d";
+import { listenToGame, startPolling } from "./realtime.js?v=m5d";
+import { bump, errorText, codeFromUrl } from "./ui.js?v=m5d";
+import { h, shape, rangeLabel, betPrompt, timerRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m5d";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -253,7 +253,7 @@ function listen() {
     if (event === "player_joined") bump($("count"), payload.count);
     if (event === "state") applyState(payload);
   });
-  setInterval(poll, 4000);
+  startPolling(poll, 2000, 6000);
   document.addEventListener("visibilitychange", poll);
 }
 

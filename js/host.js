@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m5c";
-import { listenToGame } from "./realtime.js?v=m5c";
-import { avatar, bump, errorText } from "./ui.js?v=m5c";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5c";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5c";
-import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5c";
+import { callApi } from "./api.js?v=m5d";
+import { listenToGame, startPolling } from "./realtime.js?v=m5d";
+import { avatar, bump, errorText } from "./ui.js?v=m5d";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5d";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5d";
+import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5d";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -110,7 +110,17 @@ function runClock() {
 }
 
 // טבלת "מי ענה מה": תשובה, הימור, תוצאה בשאלה הנוכחית ודירוג.
+// לא יותר מקריאה אחת בשנייה, גם כשהרבה שחקנים עונים יחד.
+let answersBusy = false, answersAgain = false;
 async function loadAnswers() {
+  if (answersBusy) { answersAgain = true; return; }
+  answersBusy = true;
+  try { await loadAnswersNow(); } finally {
+    setTimeout(() => { answersBusy = false; if (answersAgain) { answersAgain = false; loadAnswers(); } }, 1000);
+  }
+}
+
+async function loadAnswersNow() {
   if (!code || !state || state.status === "lobby") return;
   const r = await hostApi("host_answers", { code });
   if (!r.ok) return;
@@ -132,6 +142,7 @@ async function loadAnswers() {
     : row.bet === null ? h("span", { class: "res none" }, "לא הימר/ה")
     : row.right ? h("span", { class: "res ok" }, "✓ צדק/ה ", h("span", { class: "ltr" }, "+" + fmt(row.points)))
     : h("span", { class: "res no" }, "✕ לא צדק/ה");
+  renderDist(r);
   const winners = r.rows.filter((x) => x.right).length;
   $("rankNote").textContent = scored && state.status !== "ended"
     ? `בשאלה ${state.index + 1}: ${winners} מתוך ${r.rows.length} צדקו בהימור.`
@@ -145,6 +156,27 @@ async function loadAnswers() {
     h("td", { class: "num" }, String(row.correct)),
     h("td", { class: "num", style: "color:var(--sun)" }, fmt(row.score)))));
   $("rankCard").classList.remove("hidden");
+}
+
+// התפלגות התשובות לשאלה המקורית: רק בקונסולה, מהרגע שמתחילים לענות.
+function renderDist(r) {
+  const q = r.question;
+  const show = q && state.status === "live" && state.phase !== "question_ready";
+  $("dist").classList.toggle("hidden", !show);
+  if (!show) return;
+  const counts = q.options.map(() => 0);
+  r.rows.forEach((row) => { if (row.answer !== null && counts[row.answer] !== undefined) counts[row.answer]++; });
+  const total = r.rows.length || 1;
+  const colors = q.type === "knowledge" ? ["var(--mag)", "var(--sun)", "var(--teal)", "var(--orange)"] : ["var(--teal)", "var(--mag)"];
+  const noAnswer = r.rows.filter((row) => row.answer === null).length;
+  $("distRows").replaceChildren(
+    ...q.options.map((label, i) => h("div", { class: "drow" },
+      h("span", {}, (q.type === "knowledge" && i === q.correct_option ? "✓ " : "") + label),
+      h("span", { class: "dbar" }, h("i", { style: `width:${Math.round((counts[i] / total) * 100)}%;background:${colors[i]}` })),
+      h("b", { class: "ltr" }, String(counts[i])))),
+    h("div", { class: "drow", style: "color:var(--lav)" }, h("span", {}, "לא ענו"),
+      h("span", { class: "dbar" }, h("i", { style: `width:${Math.round((noAnswer / total) * 100)}%;background:var(--line)` })),
+      h("b", { class: "ltr" }, String(noAnswer))));
 }
 
 function render() {
@@ -166,12 +198,17 @@ function render() {
     $("clock").textContent = "";
     $("nextBtn").classList.add("hidden");
     $("lockBtn").classList.add("hidden");
+    $("skipBtn").classList.add("hidden");
+    $("dist").classList.add("hidden");
     return;
   }
 
   $("qtitle").textContent = `שאלה ${s.index + 1} מתוך ${s.total}`;
   $("qtext").textContent = s.question ? s.question.text : (answers?.index === s.index && answers.question ? answers.question.text + " (עוד לא מוצגת לקהל)" : "השאלה תוצג לקהל כשתלחצו על הכפתור.");
   const live = s.phase === "answering" || s.phase === "betting";
+  const lastQ = s.index + 1 >= s.total;
+  $("skipBtn").classList.toggle("hidden", s.phase !== "reveal_truth");
+  $("skipBtn").textContent = lastQ ? "סיים משחק בלי מובילים ←" : "דלג לשאלה הבאה ←";
   $("lockBtn").classList.toggle("hidden", !live);
   const nx = NEXT[s.phase];
   $("nextBtn").classList.toggle("hidden", !nx);
@@ -240,8 +277,8 @@ export async function openGame(gameCode, { quiet = false } = {}) {
   });
 
   // גיבוי לחיבור החי: בודקים את מצב המשחק כל כמה שניות.
-  poller = setInterval(async () => {
-    if (!code || document.hidden || state?.status === "ended") return;
+  poller = startPolling(async () => {
+    if (!code || state?.status === "ended") return;
     const p = await callApi("public_state", { code });
     if (!p.ok) return;
     counts.count = p.count;
@@ -251,7 +288,7 @@ export async function openGame(gameCode, { quiet = false } = {}) {
       counts.answered = s.answered ?? counts.answered; counts.bet_count = s.bet_count ?? counts.bet_count; showStats(); return;
     }
     setState(s);
-  }, 4000);
+  });
 
   if (r.game.status !== "lobby") setState(r.state);
   return true;
@@ -271,6 +308,13 @@ $("nextBtn").addEventListener("click", async () => {
   const r = await hostApi("host_phase", { code, to: $("nextBtn").dataset.to });
   if (r.ok) setState(r.state);
   else { $("nextBtn").disabled = false; alertErr(r.error); }
+});
+
+$("skipBtn").addEventListener("click", async () => {
+  $("skipBtn").disabled = true;
+  const r = await hostApi("host_phase", { code, to: "next" });
+  $("skipBtn").disabled = false;
+  if (r.ok) setState(r.state); else alertErr(r.error);
 });
 
 $("lockBtn").addEventListener("click", async () => {

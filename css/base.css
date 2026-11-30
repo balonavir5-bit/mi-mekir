@@ -215,3 +215,9 @@ dialog#qdialog{border:0;padding:0;margin:auto;inset:0;background:transparent;wid
 dialog#qdialog::backdrop{background:rgba(10,4,30,.75)}
 dialog#qdialog .card{border:3px solid var(--sun)}
 .used-tag{font:700 12px "Rubik";color:var(--lav)}
+
+.dist{display:grid;gap:10px;background:var(--night);border:3px solid var(--teal);border-radius:18px;padding:14px}
+.drow{display:grid;grid-template-columns:minmax(80px,160px) 1fr 70px;gap:10px;align-items:center;font:700 16px "Rubik"}
+.dbar{height:22px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden}
+.dbar i{display:block;height:100%;border-radius:99px;transition:width .5s var(--spring)}
+.drow b{text-align:left;font:900 18px "Rubik"}

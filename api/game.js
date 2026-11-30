@@ -99,11 +99,19 @@ async function getPlayer(game, token) {
   return data[0];
 }
 
+// מטמון קצר לשאלות: בזמן משחק אותה שאלה נקראת שוב ושוב, וכך חוסכים קריאה למסד בכל לחיצה.
+const qCache = new Map(); // id -> { q, at }
+const Q_TTL = 60_000;
+
 async function getQuestion(game) {
   const id = (game.question_ids || [])[game.current_index];
   if (!id) return null;
+  const hit = qCache.get(id);
+  if (hit && Date.now() - hit.at < Q_TTL) return hit.q;
   const { data } = await db("GET", `questions?id=eq.${id}&select=id,text,type,options,correct_option,bet_ranges,answer_seconds,bet_seconds,base_points&limit=1`);
-  return data?.[0] || null;
+  const q = data?.[0] || null;
+  if (q) qCache.set(id, { q, at: Date.now() });
+  return q;
 }
 
 // ---------- חישובים (בקוד, לא במודל) ----------
@@ -188,9 +196,9 @@ async function announce(game, q) {
 const SCORE_FIELDS = "id,game_id,nickname,token_hash,rounds,total_score,correct_count,total_bet_ms,rank,prev_rank";
 
 // מחשב את הניקוד של הסבב לכל השחקנים ושומר בבקשה אחת. שחקן שכבר קיבל ניקוד בסבב הזה לא מקבל שוב.
-async function scoreRound(game, q, correct_range) {
+async function scoreRound(game, q, correct_range, loaded) {
   const k = qKey(game.current_index);
-  const players = await listPlayers(game.id, SCORE_FIELDS);
+  const players = (loaded || await listPlayers(game.id, SCORE_FIELDS)).map((p) => ({ ...p, rounds: structuredClone(p.rounds || {}) }));
   if (!players.length) return { players: [], top: [] };
   const base = q.base_points || 1000;
   const fresh = players.some((p) => p.rounds?.[k]?.points === undefined);
@@ -229,13 +237,25 @@ async function requireHost(req) {
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) throw new ApiError("auth_required", 401);
   if (!process.env.HOST_USER_ID) throw new ApiError("host_not_configured", 500);
+  // טוקן שכבר אומת בדקות האחרונות לא נבדק שוב מול Supabase. חוסך קריאה בכל לחיצה של המנחה.
+  const key = sha256(token);
+  const hit = authCache.get(key);
+  if (hit && hit > Date.now()) return { id: process.env.HOST_USER_ID };
   const r = await fetch(`${process.env.SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: process.env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${token}` },
   });
   if (!r.ok) throw new ApiError("auth_required", 401);
   const user = await r.json();
   if (user?.id !== process.env.HOST_USER_ID) throw new ApiError("not_host", 403);
+  const exp = tokenExpiry(token);
+  authCache.set(key, Math.min(Date.now() + 5 * 60_000, exp ? exp - 5_000 : Infinity));
   return user;
+}
+
+const authCache = new Map(); // sha256(token) -> valid until (ms)
+
+function tokenExpiry(token) {
+  try { return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).exp * 1000; } catch { return 0; }
 }
 
 // פעולות שלא דורשות כניסה: שחקנים, מסך הקהל, ונעילה בסוף הזמן (שהשרת בודק בעצמו).
@@ -321,13 +341,22 @@ const actions = {
     return { ok: true, questions: data || [] };
   },
 
-  async host_question_save({ question }) {
+  async host_question_save({ question, context }) {
     const clean = validateQuestion(question || {});
+  // עריכה של שאלה שכבר משמשת משחק אחר לא משנה את המקור: נשמרת שאלה חדשה, והמקור נשאר במשחקים האחרים.
+  // context = קוד המשחק השמור שבעריכה. שימוש באותו משחק לא נחשב "משחק אחר".
     if (question?.id) {
       const id = cleanId(question.id);
+      const { data: users } = await db("GET", `games?question_ids=cs.${encodeURIComponent(JSON.stringify([id]))}&select=code`);
+      const others = (users || []).filter((g) => g.code !== cleanCode(context));
+      if (others.length) {
+        const { data } = await db("POST", "questions", clean, "return=representation");
+        return { ok: true, question: data[0], copied: true, replaced_id: id };
+      }
       const { data } = await db("PATCH", `questions?id=eq.${id}`, { ...clean, updated_at: nowIso() }, "return=representation");
       if (!data?.length) throw new ApiError("question_not_found", 404);
-      return { ok: true, question: data[0] };
+      qCache.delete(id);
+      return { ok: true, question: data[0], copied: false };
     }
     const { data } = await db("POST", "questions", clean, "return=representation");
     return { ok: true, question: data[0] };
@@ -375,9 +404,10 @@ const actions = {
     return insertGame(game.name, alive, as === "draft" ? "draft" : "lobby");
   },
 
-  // ניקוי היסטוריה: מוחק את כל ההפעלות (וכל נתוני השחקנים שלהן). לא נוגע בספרייה, במאגר, או במשחק שרץ עכשיו.
-  async host_clear_history() {
-    const { data } = await db("DELETE", "games?status=in.(lobby,ended)", undefined, "return=representation");
+  // ניקוי היסטוריה: מוחק את כל ההפעלות (וכל נתוני השחקנים שלהן), חוץ מהמשחק שפתוח עכשיו בקונסולה. לא נוגע בספרייה ובמאגר.
+  async host_clear_history({ keep }) {
+    const k = cleanCode(keep);
+    const { data } = await db("DELETE", `games?status=in.(lobby,live,ended)${k.length === 6 ? `&code=neq.${k}` : ""}&select=id`, undefined, "return=representation");
     return { ok: true, deleted: (data || []).length };
   },
 
@@ -455,19 +485,19 @@ const actions = {
       for (const p of players) { const b = p.rounds?.[k]?.bet; if (b !== undefined && b !== null) bets[b]++; }
       next = await transition(game, "betting_ended", { phase: "reveal_bets", phase_ends_at: null, current_round: { ...game.current_round, bets } });
     } else if (to === "reveal_truth" && game.phase === "reveal_bets") {
-      const players = await listPlayers(game.id, "id,rounds");
+      const players = await listPlayers(game.id, SCORE_FIELDS);
       const k = qKey(game.current_index);
       const truth = players.filter((p) => { const a = p.rounds?.[k]?.answer; return a !== undefined && a !== null && isCorrectAnswer(q, a); }).length;
       const ranges = game.current_round.ranges;
       const correct_range = ranges.findIndex((r) => inRange(truth, r));
       const winners = players.filter((p) => p.rounds?.[k]?.bet === correct_range).length;
-      const { top } = await scoreRound(game, q, correct_range);
+      const { top } = await scoreRound(game, q, correct_range, players);
       next = await transition(game, "reveal_bets", { phase: "reveal_truth", current_round: { ...game.current_round, truth, correct_range, winners, top, of: players.length } });
     } else if (to === "leaderboard" && game.phase === "reveal_truth") {
       next = await transition(game, "reveal_truth", { phase: "leaderboard" });
-    } else if (to === "next" && game.phase === "leaderboard") {
+    } else if (to === "next" && (game.phase === "leaderboard" || game.phase === "reveal_truth")) {
       const last = game.current_index + 1 >= (game.question_ids || []).length;
-      const { data } = await db("PATCH", `games?id=eq.${game.id}&phase=eq.leaderboard&current_index=eq.${game.current_index}`,
+      const { data } = await db("PATCH", `games?id=eq.${game.id}&phase=eq.${game.phase}&current_index=eq.${game.current_index}`,
         last ? { status: "ended", ended_at: nowIso(), phase_ends_at: null }
              : { current_index: game.current_index + 1, phase: "question_ready", current_round: {}, phase_ends_at: null },
         "return=representation");

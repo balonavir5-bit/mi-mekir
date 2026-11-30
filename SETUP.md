@@ -43,3 +43,9 @@
 הסיסמה נשמרת רק ב-Supabase. היא לא נכנסת לקוד ולא ל-Vercel.
 לפעולות הניהול נשלח מהדפדפן רק טוקן כניסה זמני, והפונקציה בודקת אותו מול Supabase בכל קריאה.
 הדפדפן לא ניגש לטבלאות ישירות. הכל עובר דרך הפונקציה.
+
+## מהירות: אותו אזור ל-Vercel ול-Supabase
+כל לחיצה של המנחה עוברת מ-Vercel ל-Supabase כמה פעמים. אם הם בשני צדי העולם, כל מעבר מוסיף עיכוב.
+1. Supabase ← Project Settings ← General: רואים את ה-Region, למשל `eu-central-1 (Frankfurt)`.
+2. Vercel ← הפרויקט ← Settings ← Functions ← Function Region: בוחרים את האזור הקרוב ביותר (Frankfurt = `fra1`), ושומרים.
+3. Deployments ← Redeploy.

@@ -1,5 +1,5 @@
-import { errorText } from "./ui.js?v=m5c";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m5c";
+import { errorText } from "./ui.js?v=m5d";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m5d";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -128,14 +128,14 @@ function readForm() {
 
 let dialogCtx = null; // { onSaved, home, next }
 
-export function openQuestionDialog(q, onSaved) {
+export function openQuestionDialog(q, onSaved, context = "") {
   const form = $("qform");
-  dialogCtx = { onSaved, home: form.parentNode, next: form.nextSibling };
+  dialogCtx = { onSaved, context, home: form.parentNode, next: form.nextSibling };
   $("qdialogBody").append(form);
   $("closeQ").classList.remove("hidden");
   edit(q);
   $("delQ").classList.add("hidden");
-  $("qformTitle").textContent = q ? "עריכת שאלה (מתעדכנת גם במאגר)" : "שאלה חדשה למשחק";
+  $("qformTitle").textContent = q ? "עריכת שאלה" : "שאלה חדשה למשחק";
   $("qdialog").showModal();
 }
 
@@ -157,16 +157,16 @@ async function save(e) {
   if (!q.text.trim()) { $("qerr").textContent = "✕ " + errorText("question_text_empty"); return; }
   if (q.type === "knowledge" && q.correct_option < 0) { $("qerr").textContent = "✕ " + errorText("question_correct_bad"); return; }
   $("saveQ").disabled = true;
-  const r = await api("host_question_save", { question: q });
+  const r = await api("host_question_save", { question: q, context: dialogCtx?.context || "" });
   $("saveQ").disabled = false;
   if (!r.ok) { $("qerr").textContent = "✕ " + errorText(r.error); return; }
   await loadQuestions();
-  if (dialogCtx) { const cb = dialogCtx.onSaved; closeDialog(); cb(r.question); return; }
+  if (dialogCtx) { const cb = dialogCtx.onSaved; closeDialog(); cb(r.question, r); return; }
   editing = r.question.id;
   renderList();
   $("qformTitle").textContent = "עריכת שאלה";
   $("delQ").classList.remove("hidden");
-  $("qok").textContent = "✓ נשמר במאגר";
+  $("qok").textContent = r.copied ? "✓ נשמרה כשאלה חדשה. השאלה המקורית נשארה במשחקים שמשתמשים בה." : "✓ נשמר במאגר";
 }
 
 async function del() {
@@ -231,7 +231,12 @@ function renderGameQs() {
         h("span", { class: "ord ltr" }, String(i + 1)), typeTag(q.type), h("span", { class: "qt", title: q.text }, q.text),
         ic("↑", "הזז למעלה", () => move(-1), i === 0),
         ic("↓", "הזז למטה", () => move(1), i === picked.length - 1),
-        ic("✎", "ערוך שאלה", () => openQuestionDialog(q, () => renderGameQs())),
+        ic("✎", "ערוך שאלה", () => openQuestionDialog(q, (nq, r) => {
+          // אם נשמר עותק, המשחק הזה עובר לעותק והמקור נשאר במשחקים האחרים.
+          if (r.copied) picked[picked.indexOf(r.replaced_id)] = nq.id;
+          renderGameQs();
+          if (r.copied) $("gok").textContent = "✓ השאלה נשמרה כעותק במשחק הזה. המקור נשאר במשחקים האחרים. לחצו \"שמור בספרייה\".";
+        }, editingGame || "")),
         ic("✕", "הסר מהמשחק", () => { picked.splice(i, 1); renderGameQs(); }, false, "del"));
     }));
   }
@@ -376,10 +381,9 @@ export function initGames(hostApi, onOpen) {
       return;
     }
     clearBtn.dataset.armed = ""; clearBtn.disabled = true;
-    const r = await api("host_clear_history");
+    const r = await api("host_clear_history", { keep: localStorage.getItem("mmk:host") || "" });
     clearBtn.disabled = false; clearBtn.textContent = "🗑 נקה היסטוריה";
     if (!r.ok) { $("lerr").textContent = "✕ " + errorText(r.error); return; }
-    localStorage.removeItem("mmk:host");
     $("lerr").textContent = "";
     loadGames();
   });
