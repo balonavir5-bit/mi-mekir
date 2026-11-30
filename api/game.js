@@ -407,11 +407,13 @@ export function validateLines(raw, input, names = []) {
   return clean.length >= 2 ? clean.slice(0, 3) : null;
 }
 
-async function askGemini(input) {
-  if (!process.env.GEMINI_API_KEY) return { error: "ai_not_configured" };
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+// מודל ברירת מחדל: הכינוי "flash-latest" תמיד מצביע על גרסת Flash העדכנית, כך שהקוד לא נשבר כשגוגל מחליפה גרסה.
+// אם הוא לא זמין, מנסים מודל קבוע. אפשר לקבוע מודל אחר במשתנה GEMINI_MODEL ב-Vercel.
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_MODEL, "gemini-flash-latest", "gemini-2.5-flash"].filter(Boolean))];
+
+async function callGemini(model, input) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), 9000);
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
@@ -421,22 +423,41 @@ async function askGemini(input) {
         systemInstruction: { parts: [{ text: AI_SYSTEM }] },
         contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
         generationConfig: {
-          temperature: 0.9, maxOutputTokens: 400, responseMimeType: "application/json",
+          temperature: 0.9, maxOutputTokens: 2048, responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: { lines: { type: "ARRAY", items: { type: "STRING" } } }, required: ["lines"] },
-          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
-    if (!r.ok) { console.error("gemini", r.status, (await r.text()).slice(0, 300)); return { error: "ai_unavailable" }; }
+    if (!r.ok) {
+      const body = await r.text();
+      let status = "";
+      try { status = JSON.parse(body)?.error?.status || ""; } catch {}
+      console.error("gemini", model, r.status, body.slice(0, 300));
+      return { error: r.status === 429 ? "ai_rate_limited" : "ai_unavailable", detail: `${model}: HTTP ${r.status} ${status}`.trim(), http: r.status };
+    }
     const data = await r.json();
-    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-    try { return { raw: JSON.parse(text) }; } catch { return { error: "ai_bad_format" }; }
+    const text = data?.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || "").join("") || "";
+    const why = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || "";
+    try { return { raw: JSON.parse(text), model }; } catch { return { error: "ai_bad_format", detail: `${model}: ${why || "empty"}` }; }
   } catch (e) {
-    console.error("gemini", e.name);
-    return { error: "ai_unavailable" };
+    console.error("gemini", model, e.name);
+    return { error: "ai_unavailable", detail: `${model}: ${e.name === "AbortError" ? "timeout" : "network"}` };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function askGemini(input) {
+  if (!process.env.GEMINI_API_KEY) return { error: "ai_not_configured" };
+  let last = null;
+  for (const model of GEMINI_MODELS()) {
+    let r = await callGemini(model, input);
+    if (r.error === "ai_rate_limited") { await new Promise((res) => setTimeout(res, 2500)); r = await callGemini(model, input); }
+    if (!r.error) return r;
+    last = r;
+    if (r.http !== 404 && r.http !== 400) break; // מודל לא קיים או לא נתמך: מנסים את הבא. שגיאה אחרת: עוצרים.
+  }
+  return last;
 }
 
 // הקלט למודל: מספרים בלבד, וטקסט השאלה.
@@ -735,7 +756,7 @@ const actions = {
     console.log("ai_input", JSON.stringify(input)); // ביומן: אפשר לוודא שאין כינויים
     const r = await askGemini(input);
     const lines = r.raw ? validateLines(r.raw, input, players.map((p) => p.nickname)) : null;
-    return { ok: true, lines, error: lines ? undefined : r.error || "ai_bad_format", input };
+    return { ok: true, lines, error: lines ? undefined : r.error || "ai_rejected", detail: r.detail, input };
   },
 
   // בדיקת ה-AI: מריץ קלט אחד מתוך 10 הקלטים הקבועים (i = 0..9) ומחזיר אם עבר.
@@ -744,7 +765,7 @@ const actions = {
     const input = AI_TESTS[n];
     const r = await askGemini(input);
     const lines = r.raw ? validateLines(r.raw, input) : null;
-    return { ok: true, i: n, question: input.question, pass: !!lines, lines, raw: r.raw?.lines || null, error: lines ? undefined : r.error || "ai_bad_format" };
+    return { ok: true, i: n, question: input.question, pass: !!lines, lines, raw: r.raw?.lines || null, model: r.model, error: lines ? undefined : r.error || "ai_rejected", detail: r.detail };
   },
 
   // סיום המשחק בכל רגע. הניקוד עד עכשיו נשמר, והדירוג הסופי מוצג.

@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m7";
-import { listenToGame, startPolling } from "./realtime.js?v=m7";
-import { avatar, bump, errorText } from "./ui.js?v=m7";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m7";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m7";
-import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m7";
+import { callApi } from "./api.js?v=m7b";
+import { listenToGame, startPolling } from "./realtime.js?v=m7b";
+import { avatar, bump, errorText } from "./ui.js?v=m7b";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m7b";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m7b";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m7b";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -204,7 +204,7 @@ async function loadTalk(force = false) {
     // בלי AI: המספרים בלבד.
     const s = state;
     const nums = [`האמת: ${s.truth}`, `צדקו בהימור: ${s.winners}`, s.bets ? `הימורים לפי טווח: ${s.bets.join(" · ")}` : ""].filter(Boolean);
-    $("talkLines").replaceChildren(h("p", { class: "muted" }, r.error === "ai_not_configured" ? "ה-AI לא מוגדר עדיין (חסר GEMINI_API_KEY). המספרים בלבד:" : "חומר לשיחה לא זמין כרגע. המספרים בלבד:"),
+    $("talkLines").replaceChildren(h("p", { class: "muted" }, r.error === "ai_not_configured" ? "ה-AI לא מוגדר עדיין (חסר GEMINI_API_KEY). המספרים בלבד:" : `חומר לשיחה לא זמין כרגע${r.detail ? ` (${r.detail})` : ""}. המספרים בלבד:`),
       ...nums.map((n) => h("p", { class: "bubble" }, n)));
   }
 }

@@ -1,5 +1,5 @@
-import { errorText, avatar } from "./ui.js?v=m7";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m7";
+import { errorText, avatar } from "./ui.js?v=m7b";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m7b";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -405,6 +405,16 @@ function demoAvatars() {
   $("demoAvs").replaceChildren(...DEMO_NAMES.slice(0, n).map((x) => avatar(x + " 🤖")));
 }
 
+// הסבר קצר לכשל בבדיקה, כדי שיהיה ברור מה לתקן.
+function aiWhy(r) {
+  const d = r.detail ? ` (${r.detail})` : "";
+  if (r.error === "ai_not_configured") return "חסר GEMINI_API_KEY ב-Vercel, או שלא נעשה Redeploy אחרי שהוספתם אותו.";
+  if (r.error === "ai_rate_limited") return "חרגנו מהמכסה החינמית לדקה. חכו דקה ונסו שוב" + d;
+  if (r.error === "ai_rejected") return "המודל ענה, אבל התשובה נפסלה בבדיקה: " + ((r.raw || []).join(" | ") || "פחות משתי שורות תקינות");
+  if (/HTTP 40[03]/.test(r.detail || "")) return "המפתח לא התקבל. בדקו שהעתקתם אותו במלואו" + d;
+  return "לא התקבלה תשובה מהמודל" + d;
+}
+
 export function initDemo(hostApi, onOpen) {
   $("demoCount").addEventListener("input", demoAvatars);
   $("runDemo").addEventListener("click", async () => {
@@ -434,7 +444,9 @@ export function initDemo(hostApi, onOpen) {
       if (r.pass) pass++;
       $("aiResults").append(h("li", { class: r.pass ? "pass" : "fail" },
         (r.pass ? "✓ " : "✕ ") + r.question, h("br"),
-        h("span", { class: "muted" }, r.pass ? r.lines.join(" | ") : r.error === "ai_not_configured" ? "חסר GEMINI_API_KEY ב-Vercel" : (r.raw || []).join(" | ") || r.error)));
+        h("span", { class: "muted" }, r.pass ? r.lines.join(" | ") : aiWhy(r))));
+      if (r.error === "ai_not_configured") break;
+      await new Promise((res) => setTimeout(res, 1500)); // לא להציף את המכסה החינמית
     }
     $("aiScore").textContent = `${pass}/10 ${pass >= 8 ? "✓ עבר" : "✕ מתחת ליעד"}`;
     $("aiTestBtn").disabled = false;

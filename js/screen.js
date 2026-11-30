@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m7";
-import { listenToGame, startPolling } from "./realtime.js?v=m7";
-import { avatar, bump, codeFromUrl } from "./ui.js?v=m7";
-import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m7";
+import { callApi } from "./api.js?v=m7b";
+import { listenToGame, startPolling } from "./realtime.js?v=m7b";
+import { avatar, bump, codeFromUrl } from "./ui.js?v=m7b";
+import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m7b";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();

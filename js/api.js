@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=m7";
+import { CONFIG } from "./config.js?v=m7b";
 
 // קריאה אחת לפונקציה בשרת. תמיד מחזירה אובייקט JSON.
 export async function callApi(action, data = {}) {
