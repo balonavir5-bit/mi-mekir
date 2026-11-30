@@ -1,5 +1,5 @@
-import { errorText } from "./ui.js?v=m5b";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m5b";
+import { errorText } from "./ui.js?v=m5c";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m5c";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -124,6 +124,31 @@ function readForm() {
   return q;
 }
 
+// ---------- עריכת שאלה בחלון, מתוך עורך המשחק ----------
+
+let dialogCtx = null; // { onSaved, home, next }
+
+export function openQuestionDialog(q, onSaved) {
+  const form = $("qform");
+  dialogCtx = { onSaved, home: form.parentNode, next: form.nextSibling };
+  $("qdialogBody").append(form);
+  $("closeQ").classList.remove("hidden");
+  edit(q);
+  $("delQ").classList.add("hidden");
+  $("qformTitle").textContent = q ? "עריכת שאלה (מתעדכנת גם במאגר)" : "שאלה חדשה למשחק";
+  $("qdialog").showModal();
+}
+
+function closeDialog() {
+  if (!dialogCtx) return;
+  const { home, next } = dialogCtx;
+  dialogCtx = null;
+  $("qdialog").close();
+  home.insertBefore($("qform"), next);
+  $("closeQ").classList.add("hidden");
+  edit(null);
+}
+
 async function save(e) {
   e.preventDefault();
   $("qerr").textContent = "";
@@ -136,6 +161,7 @@ async function save(e) {
   $("saveQ").disabled = false;
   if (!r.ok) { $("qerr").textContent = "✕ " + errorText(r.error); return; }
   await loadQuestions();
+  if (dialogCtx) { const cb = dialogCtx.onSaved; closeDialog(); cb(r.question); return; }
   editing = r.question.id;
   renderList();
   $("qformTitle").textContent = "עריכת שאלה";
@@ -166,6 +192,8 @@ export function initBank(hostApi) {
   $("qform").addEventListener("submit", save);
   $("newQ").addEventListener("click", () => edit(null));
   $("delQ").addEventListener("click", del);
+  $("closeQ").addEventListener("click", closeDialog);
+  $("qdialog").addEventListener("cancel", (e) => { e.preventDefault(); closeDialog(); });
   optRows(); rangeRows();
 }
 
@@ -182,21 +210,56 @@ export async function showBank() {
 let games = [];
 let editingGame = null; // קוד המשחק השמור שבעריכה, או null למשחק חדש
 
-function renderPick() {
+// השאלות של המשחק שבעריכה: סדר, עריכה, הסרה.
+function renderGameQs() {
   picked = picked.filter((id) => questions.some((q) => q.id === id));
   $("pickCount").textContent = picked.length;
-  if (!questions.length) {
-    $("pickList").replaceChildren(h("li", { class: "muted", style: "padding:10px" }, "אין עדיין שאלות. הוסיפו בלשונית \"מאגר שאלות\"."));
+  const box = $("gameQs");
+  if (!picked.length) {
+    box.replaceChildren(h("li", { class: "empty" }, "עדיין אין שאלות. הוסיפו שאלה חדשה או שאלה מהמאגר."));
+  } else {
+    box.replaceChildren(...picked.map((id, i) => {
+      const q = questions.find((x) => x.id === id);
+      const ic = (label, title, fn, disabled = false, cls = "") => {
+        const b = h("button", { class: "ic " + cls, type: "button", title, "aria-label": title }, label);
+        b.disabled = disabled;
+        b.addEventListener("click", fn);
+        return b;
+      };
+      const move = (d) => { const j = i + d; [picked[i], picked[j]] = [picked[j], picked[i]]; renderGameQs(); };
+      return h("li", {},
+        h("span", { class: "ord ltr" }, String(i + 1)), typeTag(q.type), h("span", { class: "qt", title: q.text }, q.text),
+        ic("↑", "הזז למעלה", () => move(-1), i === 0),
+        ic("↓", "הזז למטה", () => move(1), i === picked.length - 1),
+        ic("✎", "ערוך שאלה", () => openQuestionDialog(q, () => renderGameQs())),
+        ic("✕", "הסר מהמשחק", () => { picked.splice(i, 1); renderGameQs(); }, false, "del"));
+    }));
+  }
+  renderPick();
+}
+
+// בחירה מהמאגר: חיפוש, וסינון לשאלות שכבר נשאלו במשחקים קודמים.
+function usedIds() {
+  const set = new Set();
+  games.filter((g) => g.status !== "draft").forEach((g) => g.question_ids.forEach((id) => set.add(id)));
+  return set;
+}
+
+function renderPick() {
+  if ($("bankPicker").classList.contains("hidden")) return;
+  const term = $("pickSearch").value.trim();
+  const onlyUsed = document.querySelector('input[name="pfilter"]:checked').value === "used";
+  const used = usedIds();
+  const list = questions.filter((q) => !picked.includes(q.id) && (!onlyUsed || used.has(q.id)) && (!term || q.text.includes(term)));
+  if (!list.length) {
+    $("pickList").replaceChildren(h("li", { class: "muted", style: "padding:10px" },
+      !questions.length ? "המאגר ריק. הוסיפו \"+ שאלה חדשה\"." : onlyUsed && !used.size ? "עוד לא נשאלו שאלות במשחקים קודמים." : "אין שאלות נוספות שמתאימות."));
     return;
   }
-  $("pickList").replaceChildren(...questions.map((q) => {
-    const n = picked.indexOf(q.id);
-    const b = h("button", { type: "button", "aria-pressed": String(n !== -1) },
-      h("span", { class: "ord ltr" }, n === -1 ? "" : String(n + 1)), typeTag(q.type), h("span", { class: "qt" }, q.text));
-    b.addEventListener("click", () => {
-      picked = n === -1 ? [...picked, q.id] : picked.filter((id) => id !== q.id);
-      renderPick();
-    });
+  $("pickList").replaceChildren(...list.map((q) => {
+    const b = h("button", { type: "button" }, h("span", { class: "ord" }, "+"), typeTag(q.type), h("span", { class: "qt" }, q.text),
+      used.has(q.id) ? h("span", { class: "used-tag" }, "נשאלה בעבר") : "");
+    b.addEventListener("click", () => { picked.push(q.id); renderGameQs(); });
     return h("li", {}, b);
   }));
 }
@@ -265,7 +328,9 @@ function editGame(g) {
   $("gformTitle").textContent = g ? "עריכת משחק שמור" : "משחק חדש לספרייה";
   $("gerr").textContent = ""; $("gok").textContent = "";
   $("gform").classList.remove("hidden");
-  renderPick();
+  $("bankPicker").classList.toggle("hidden", !!g?.question_ids?.length);
+  $("addFromBank").setAttribute("aria-expanded", String(!$("bankPicker").classList.contains("hidden")));
+  renderGameQs();
   $("gform").scrollIntoView({ behavior: "smooth", block: "start" });
   $("gname_in").focus({ preventScroll: true });
 }
@@ -293,11 +358,35 @@ export function initGames(hostApi, onOpen) {
   $("saveLaunch").addEventListener("click", () => saveGame(true));
   $("newGame").addEventListener("click", () => editGame(null));
   $("cancelGame").addEventListener("click", () => { editingGame = null; $("gform").classList.add("hidden"); });
-  $("clearPick").addEventListener("click", () => { picked = []; renderPick(); });
+  $("clearPick").addEventListener("click", () => { picked = []; renderGameQs(); });
+  $("addNewQ").addEventListener("click", () => openQuestionDialog(null, (q) => { picked.push(q.id); renderGameQs(); }));
+  $("addFromBank").addEventListener("click", () => {
+    const open = $("bankPicker").classList.toggle("hidden") === false;
+    $("addFromBank").setAttribute("aria-expanded", String(open));
+    renderPick();
+    if (open) $("pickSearch").focus();
+  });
+  $("pickSearch").addEventListener("input", renderPick);
+  document.querySelectorAll('input[name="pfilter"]').forEach((i) => i.addEventListener("change", renderPick));
+  const clearBtn = $("clearHistory");
+  clearBtn.addEventListener("click", async () => {
+    if (clearBtn.dataset.armed !== "1") {
+      clearBtn.dataset.armed = "1"; clearBtn.textContent = "בטוח? כל ההפעלות יימחקו. לחצו שוב";
+      setTimeout(() => { clearBtn.dataset.armed = ""; clearBtn.textContent = "🗑 נקה היסטוריה"; }, 5000);
+      return;
+    }
+    clearBtn.dataset.armed = ""; clearBtn.disabled = true;
+    const r = await api("host_clear_history");
+    clearBtn.disabled = false; clearBtn.textContent = "🗑 נקה היסטוריה";
+    if (!r.ok) { $("lerr").textContent = "✕ " + errorText(r.error); return; }
+    localStorage.removeItem("mmk:host");
+    $("lerr").textContent = "";
+    loadGames();
+  });
 }
 
 export async function showGames() {
   await loadQuestions();
-  if (!$("gform").classList.contains("hidden")) renderPick();
-  loadGames();
+  await loadGames();
+  if (!$("gform").classList.contains("hidden")) renderGameQs();
 }

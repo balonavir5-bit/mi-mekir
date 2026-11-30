@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m5b">
+<link rel="stylesheet" href="css/base.css?v=m5c">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -141,6 +141,7 @@
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
             <button class="btn teal" id="saveQ" type="submit">שמור</button>
             <button class="btn ghost sm hidden" id="delQ" type="button">מחק שאלה</button>
+            <button class="btn ghost sm hidden" id="closeQ" type="button">ביטול</button>
             <span class="okt" id="qok" role="status"></span>
           </div>
           <p class="errt" id="qerr" role="alert"></p>
@@ -163,14 +164,30 @@
         <h2 style="font-size:22px" id="gformTitle">משחק חדש לספרייה</h2>
         <div><label class="lbl" for="gname_in">שם המשחק</label><input class="field" id="gname_in" maxlength="60" placeholder="לדוגמה: ערב משפחתי · חנוכה"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-          <span class="lbl" style="margin:0">בחרו שאלות לפי הסדר שבו ישאלו</span>
-          <span class="muted"><b class="ltr" id="pickCount">0</b> נבחרו</span>
+          <span class="lbl" style="margin:0">השאלות במשחק, לפי הסדר (<b class="ltr" id="pickCount">0</b>)</span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn sm teal" id="addNewQ" type="button">+ שאלה חדשה</button>
+            <button class="btn sm ghost" id="addFromBank" type="button" aria-expanded="false">+ הוספה מהמאגר</button>
+          </span>
         </div>
-        <ul class="qlist pick" id="pickList"></ul>
+        <ol class="gq" id="gameQs"></ol>
+
+        <div id="bankPicker" class="picker hidden" style="display:grid;gap:10px">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <input class="field" id="pickSearch" placeholder="חיפוש שאלה…" style="flex:1;min-width:200px">
+            <div class="seg" role="radiogroup">
+              <label><input type="radio" name="pfilter" value="all" checked><span>כל המאגר</span></label>
+              <label><input type="radio" name="pfilter" value="used"><span>נשאלו במשחקים קודמים</span></label>
+            </div>
+          </div>
+          <p class="muted" style="font-size:14px">לחיצה על שאלה מוסיפה אותה לסוף המשחק.</p>
+          <ul class="qlist pick" id="pickList"></ul>
+        </div>
+
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
           <button class="btn" id="saveGame" type="submit">שמור בספרייה</button>
           <button class="btn teal" id="saveLaunch" type="button">שמור והפעל עכשיו</button>
-          <button class="btn ghost sm" id="clearPick" type="button">נקה בחירה</button>
+          <button class="btn ghost sm" id="clearPick" type="button">הסר את כל השאלות</button>
           <button class="btn ghost sm" id="cancelGame" type="button">ביטול</button>
           <span class="okt" id="gok" role="status"></span>
         </div>
@@ -178,7 +195,11 @@
       </form>
 
       <section class="card" style="display:grid;gap:10px">
-        <h2 style="font-size:22px">הפעלות אחרונות</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 style="font-size:22px">הפעלות אחרונות</h2>
+          <button class="btn sm ghost" id="clearHistory" type="button">🗑 נקה היסטוריה</button>
+        </div>
+        <p class="muted" style="font-size:14px">ניקוי מוחק את כל ההפעלות ואת נתוני השחקנים שלהן. הספרייה, מאגר השאלות ומשחק שרץ עכשיו לא נמחקים.</p>
         <ul class="glist" id="glist"></ul>
         <p class="errt" id="lerr" role="alert"></p>
       </section>
@@ -186,6 +207,8 @@
   </main>
 </div>
 
-<script type="module" src="js/host.js?v=m5b"></script>
+<dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
+
+<script type="module" src="js/host.js?v=m5c"></script>
 </body>
 </html>

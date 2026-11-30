@@ -375,6 +375,12 @@ const actions = {
     return insertGame(game.name, alive, as === "draft" ? "draft" : "lobby");
   },
 
+  // ניקוי היסטוריה: מוחק את כל ההפעלות (וכל נתוני השחקנים שלהן). לא נוגע בספרייה, במאגר, או במשחק שרץ עכשיו.
+  async host_clear_history() {
+    const { data } = await db("DELETE", "games?status=in.(lobby,ended)", undefined, "return=representation");
+    return { ok: true, deleted: (data || []).length };
+  },
+
   // מחיקה: משחק שמור בספרייה, או הפעלה שהסתיימה (יחד עם נתוני השחקנים שלה).
   async host_game_delete({ code }) {
     const game = await getGame(code);

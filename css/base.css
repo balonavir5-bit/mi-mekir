@@ -202,3 +202,16 @@ textarea.field{resize:vertical;font:500 18px "Heebo";min-height:70px}
 .stat.secret{border:3px solid var(--teal)}
 .badge-st{font:800 12px "Rubik";padding:3px 10px;border-radius:99px;background:var(--line);color:var(--cream)}
 .badge-st.live{background:var(--mag);color:var(--deep)}.badge-st.lobby{background:var(--sun);color:var(--night)}
+.gq{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.gq li{display:flex;gap:10px;align-items:center;background:var(--night);border-radius:16px;padding:8px 12px;border:3px solid var(--line)}
+.gq li .qt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gq li .ord{background:var(--teal);color:var(--night)}
+.gq .ic{appearance:none;border:0;background:var(--deep);color:var(--cream);width:36px;height:36px;border-radius:10px;cursor:pointer;font:800 16px "Rubik";flex:none}
+.gq .ic:hover{background:var(--line)}.gq .ic:disabled{opacity:.3;cursor:default}
+.gq .ic.del:hover{background:var(--err);color:var(--deep)}
+.gq .empty{justify-content:center;color:var(--lav);border-style:dashed}
+.picker{background:rgba(0,0,0,.18);border-radius:18px;padding:14px}
+dialog#qdialog{border:0;padding:0;margin:auto;inset:0;background:transparent;width:min(720px,94vw);max-height:92vh;overflow:auto;color:var(--cream)}
+dialog#qdialog::backdrop{background:rgba(10,4,30,.75)}
+dialog#qdialog .card{border:3px solid var(--sun)}
+.used-tag{font:700 12px "Rubik";color:var(--lav)}
