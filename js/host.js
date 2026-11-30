@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m3b";
-import { listenToGame } from "./realtime.js?v=m3b";
-import { avatar, bump, errorText } from "./ui.js?v=m3b";
-import { syncClock, remainingMs, rangeLabel } from "./game-ui.js?v=m3b";
+import { callApi } from "./api.js?v=m4";
+import { listenToGame } from "./realtime.js?v=m4";
+import { avatar, bump, errorText } from "./ui.js?v=m4";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m4";
 
 // זמני עד Milestone 5: משחק בדיקה בלי כניסת מנחה.
 const $ = (id) => document.getElementById(id);
@@ -17,11 +17,12 @@ const NEXT = {
   answering_ended: ["betting", "פתח הימור"],
   betting_ended: ["reveal_bets", "חשוף גרף"],
   reveal_bets: ["reveal_truth", "חשוף אמת"],
-  reveal_truth: ["next", "שאלה הבאה"],
+  reveal_truth: ["leaderboard", "הצג מובילים"],
+  leaderboard: ["next", "שאלה הבאה"],
 };
 const PHASE_NAME = {
   question_ready: "מוכן לשאלה", answering: "עונים", answering_ended: "התשובות ננעלו",
-  betting: "מהמרים", betting_ended: "ההימורים ננעלו", reveal_bets: "גרף ההימורים", reveal_truth: "האמת נחשפה",
+  betting: "מהמרים", betting_ended: "ההימורים ננעלו", reveal_bets: "גרף ההימורים", reveal_truth: "האמת נחשפה", leaderboard: "מובילים",
 };
 
 function showStats() {
@@ -49,6 +50,22 @@ function runClock() {
   tick = setInterval(step, 250);
 }
 
+let rankedAt = null;
+async function loadRanking() {
+  const key = `${state.status}:${state.index}:${state.phase}`;
+  if (rankedAt === key) return;
+  rankedAt = key;
+  const r = await callApi("host_ranking", { code });
+  if (!r.ok) return;
+  const body = $("rankBody");
+  body.replaceChildren(...r.ranking.map((p) => h("tr", {},
+    h("td", { class: "num ltr" }, String(p.rank ?? "–")),
+    h("td", {}, p.nickname, " ", moveBadge(p.rank, p.prev_rank)),
+    h("td", { class: "num ltr" }, String(p.correct)),
+    h("td", { class: "num ltr", style: "color:var(--sun)" }, fmt(p.score)))));
+  $("rankCard").classList.remove("hidden");
+}
+
 function render() {
   const s = state;
   $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : PHASE_NAME[s.phase] || "Lobby";
@@ -58,10 +75,11 @@ function render() {
   $("control").classList.remove("hidden");
   $("cerr").textContent = "";
 
+  if (s.status === "ended" || s.phase === "reveal_truth" || s.phase === "leaderboard") loadRanking();
   if (s.status === "ended") {
     clearInterval(tick);
     $("qtitle").textContent = "המשחק נגמר";
-    $("qtext").textContent = "ניקוד ולוח תוצאות יגיעו ב-Milestone 4.";
+    $("qtext").textContent = "הדירוג הסופי מוצג למטה ועל מסך הקהל.";
     $("reveal").textContent = "";
     $("clock").textContent = "";
     $("nextBtn").classList.add("hidden");
@@ -76,7 +94,7 @@ function render() {
   const nx = NEXT[s.phase];
   $("nextBtn").classList.toggle("hidden", !nx);
   if (nx) {
-    $("nextBtn").textContent = s.phase === "reveal_truth" && s.index + 1 >= s.total ? "סיים משחק" : nx[1];
+    $("nextBtn").textContent = s.phase === "leaderboard" && s.index + 1 >= s.total ? "סיים משחק" : nx[1];
     $("nextBtn").dataset.to = nx[0];
     $("nextBtn").disabled = false;
   }

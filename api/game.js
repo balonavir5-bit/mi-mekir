@@ -8,7 +8,7 @@ const MAX_BODY_CHARS = 5000;
 const MAX_PLAYERS = 50;
 
 // סדר השלבים בכל שאלה. ניקוד ו-Leaderboard יתווספו ב-Milestone 4.
-const PHASES = ["question_ready", "answering", "answering_ended", "betting", "betting_ended", "reveal_bets", "reveal_truth"];
+const PHASES = ["question_ready", "answering", "answering_ended", "betting", "betting_ended", "reveal_bets", "reveal_truth", "leaderboard"];
 const phaseAt = (p) => PHASES.indexOf(p);
 
 // ---------- עזרים ----------
@@ -94,7 +94,7 @@ async function listPlayers(gameId, fields = "id,nickname,joined_at") {
 
 async function getPlayer(game, token) {
   const hash = sha256(String(token || ""));
-  const { data } = await db("GET", `players?game_id=eq.${game.id}&token_hash=eq.${hash}&select=id,nickname,rounds,total_score&limit=1`);
+  const { data } = await db("GET", `players?game_id=eq.${game.id}&token_hash=eq.${hash}&select=id,nickname,rounds,total_score,correct_count,rank,prev_rank&limit=1`);
   if (!data?.length) throw new ApiError("player_not_found", 404);
   return data[0];
 }
@@ -112,6 +112,23 @@ async function getQuestion(game) {
 export function autoRanges(n) {
   const size = Math.max(1, Math.ceil((Math.max(n, 3) + 1) / 4));
   return [0, 1, 2, 3].map((k) => ({ min: k * size, max: k === 3 ? null : k * size + size - 1 }));
+}
+
+// בונוס מהירות לפי הטבלה ב-ARCHITECTURE (ל-15 שניות), מותאם באופן יחסי לזמן ההימור של השאלה.
+export function speedBonus(ms, seconds = 15) {
+  const s = (Math.max(0, ms) / 1000) * (15 / (seconds || 15));
+  return s < 2 ? 500 : s < 5 ? 400 : s < 8 ? 300 : s < 11 ? 200 : s < 13 ? 100 : 0;
+}
+
+// מיקום: ניקוד כולל, ואז מספר הצדקות, ואז זמן תגובה מצטבר נמוך יותר. שוויון מלא = אותו מקום.
+export function rankPlayers(players) {
+  const sorted = [...players].sort((a, b) =>
+    b.total_score - a.total_score || b.correct_count - a.correct_count || a.total_bet_ms - b.total_bet_ms || String(a.id).localeCompare(String(b.id)));
+  sorted.forEach((p, i) => {
+    const prev = sorted[i - 1];
+    p.rank = prev && prev.total_score === p.total_score && prev.correct_count === p.correct_count && prev.total_bet_ms === p.total_bet_ms ? prev.rank : i + 1;
+  });
+  return sorted;
 }
 
 const inRange = (x, r) => x >= r.min && (r.max === null || x <= r.max);
@@ -140,6 +157,7 @@ function publicView(game, q, extra = {}) {
   }
   if (p >= phaseAt("betting")) view.ranges = round.ranges;
   if (p >= phaseAt("reveal_bets")) view.bets = round.bets;
+  if (p >= phaseAt("leaderboard") || game.status === "ended") view.top = round.top || [];
   if (p >= phaseAt("reveal_truth")) {
     view.truth = round.truth;
     view.correct_range = round.correct_range;
@@ -165,6 +183,42 @@ async function transition(game, from, patch) {
 
 async function announce(game, q) {
   await broadcast(game.code, "state", publicView(game, q));
+}
+
+const SCORE_FIELDS = "id,game_id,nickname,token_hash,rounds,total_score,correct_count,total_bet_ms,rank,prev_rank";
+
+// מחשב את הניקוד של הסבב לכל השחקנים ושומר בבקשה אחת. שחקן שכבר קיבל ניקוד בסבב הזה לא מקבל שוב.
+async function scoreRound(game, q, correct_range) {
+  const k = qKey(game.current_index);
+  const players = await listPlayers(game.id, SCORE_FIELDS);
+  if (!players.length) return { players: [], top: [] };
+  const base = q.base_points || 1000;
+  const fresh = players.some((p) => p.rounds?.[k]?.points === undefined);
+  for (const p of players) {
+    p.total_score ||= 0; p.correct_count ||= 0; p.total_bet_ms ||= 0;
+    const e = { ...(p.rounds?.[k] || {}) };
+    if (e.points !== undefined) continue;
+    const bet = e.bet;
+    const right = bet !== undefined && bet !== null && bet === correct_range;
+    e.base = right ? base : 0;
+    e.bonus = right ? speedBonus(e.bet_ms ?? 0, q.bet_seconds) : 0;
+    e.points = e.base + e.bonus;
+    e.correct = right;
+    p.total_score += e.points;
+    if (right) p.correct_count += 1;
+    p.total_bet_ms += bet !== undefined && bet !== null ? (e.bet_ms ?? 0) : (q.bet_seconds || 15) * 1000;
+    p.rounds = { ...(p.rounds || {}), [k]: e };
+    p.prev_rank = p.rank ?? null;
+  }
+  const ranked = rankPlayers(players);
+  if (fresh) {
+    await db("POST", "players?on_conflict=id", ranked.map((p) => ({
+      id: p.id, game_id: p.game_id, nickname: p.nickname, token_hash: p.token_hash, rounds: p.rounds,
+      total_score: p.total_score, correct_count: p.correct_count, total_bet_ms: p.total_bet_ms, rank: p.rank, prev_rank: p.prev_rank,
+    })), "resolution=merge-duplicates,return=minimal");
+  }
+  const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, score: p.total_score, rank: p.rank, prev_rank: p.prev_rank }));
+  return { players: ranked, top };
 }
 
 // ---------- שאלות דוגמה זמניות (עד מאגר השאלות ב-Milestone 5) ----------
@@ -252,10 +306,13 @@ const actions = {
       const ranges = game.current_round.ranges;
       const correct_range = ranges.findIndex((r) => inRange(truth, r));
       const winners = players.filter((p) => p.rounds?.[k]?.bet === correct_range).length;
-      next = await transition(game, "reveal_bets", { phase: "reveal_truth", current_round: { ...game.current_round, truth, correct_range, winners } });
-    } else if (to === "next" && game.phase === "reveal_truth") {
+      const { top } = await scoreRound(game, q, correct_range);
+      next = await transition(game, "reveal_bets", { phase: "reveal_truth", current_round: { ...game.current_round, truth, correct_range, winners, top, of: players.length } });
+    } else if (to === "leaderboard" && game.phase === "reveal_truth") {
+      next = await transition(game, "reveal_truth", { phase: "leaderboard" });
+    } else if (to === "next" && game.phase === "leaderboard") {
       const last = game.current_index + 1 >= (game.question_ids || []).length;
-      const { data } = await db("PATCH", `games?id=eq.${game.id}&phase=eq.reveal_truth&current_index=eq.${game.current_index}`,
+      const { data } = await db("PATCH", `games?id=eq.${game.id}&phase=eq.leaderboard&current_index=eq.${game.current_index}`,
         last ? { status: "ended", ended_at: nowIso(), phase_ends_at: null }
              : { current_index: game.current_index + 1, phase: "question_ready", current_round: {}, phase_ends_at: null },
         "return=representation");
@@ -334,11 +391,32 @@ const actions = {
     const players = await listPlayers(game.id);
     const mine = me.rounds?.[qKey(game.current_index)] || {};
     return {
-      ok: true, nickname: me.nickname, score: me.total_score,
+      ok: true, nickname: me.nickname, score: me.total_score || 0, rank: me.rank ?? null,
       game: { name: game.name, code: game.code, status: game.status }, count: players.length,
       state: publicView(game, await getQuestion(game)),
       mine: { answer: mine.answer ?? null, bet: mine.bet ?? null },
     };
+  },
+
+  // התוצאה האישית של השחקן בסבב הנוכחי. זמינה רק אחרי חשיפת האמת.
+  async my_result({ code, token }) {
+    const game = await getGame(code);
+    const me = await getPlayer(game, token);
+    const open = game.status === "ended" || phaseAt(game.phase) >= phaseAt("reveal_truth");
+    const e = open ? me.rounds?.[qKey(game.current_index)] : null;
+    return {
+      ok: true, index: game.current_index, total: me.total_score || 0, rank: me.rank ?? null, prev_rank: me.prev_rank ?? null,
+      of: game.current_round?.of ?? null,
+      round: e && e.points !== undefined ? { correct: !!e.correct, points: e.points, base: e.base, bonus: e.bonus, bet: e.bet ?? null } : null,
+    };
+  },
+
+  // זמני עד Milestone 5 (אז יידרש אימות מנחה): הדירוג המלא לקונסולה.
+  async host_ranking({ code }) {
+    const game = await getGame(code);
+    const players = await listPlayers(game.id, "id,nickname,total_score,correct_count,total_bet_ms,rank,prev_rank");
+    const list = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
+    return { ok: true, ranking: list.map((p) => ({ nickname: p.nickname, score: p.total_score, correct: p.correct_count, rank: p.rank, prev_rank: p.prev_rank ?? null })) };
   },
 
   async submit_answer({ code, token, option }) {

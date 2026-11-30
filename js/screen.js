@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m3b";
-import { listenToGame } from "./realtime.js?v=m3b";
-import { avatar, bump, codeFromUrl } from "./ui.js?v=m3b";
-import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock } from "./game-ui.js?v=m3b";
+import { callApi } from "./api.js?v=m4";
+import { listenToGame } from "./realtime.js?v=m4";
+import { avatar, bump, codeFromUrl } from "./ui.js?v=m4";
+import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock, leaderboard } from "./game-ui.js?v=m4";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -54,9 +54,10 @@ async function render() {
 
   if (s.status === "ended") {
     setBg("truth");
-    box.append(h("div", { style: "text-align:center;display:grid;gap:16px" },
-      h("h1", { class: "brand", style: "font-size:clamp(56px,9vw,110px);text-shadow:0 6px 0 var(--mag)" }, "המשחק נגמר!"),
-      h("p", { class: "muted", style: "font-size:24px" }, "ניקוד ו\"אלוף הערב\" יגיעו בשלבי הבנייה הבאים.")));
+    box.append(h("div", { style: "text-align:center;display:grid;gap:22px;justify-items:center;max-width:900px;margin:0 auto;width:100%" },
+      h("h1", { class: "brand", style: "font-size:clamp(52px,8vw,100px);text-shadow:0 6px 0 var(--mag)" }, "המשחק נגמר!"),
+      h("p", { style: "font:800 clamp(22px,2.6vw,32px) Rubik;color:var(--sun)" }, "הדירוג הסופי"),
+      leaderboard(s.top || [], { big: true })));
     return;
   }
 
@@ -98,6 +99,15 @@ async function render() {
       opts,
       h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
         ring || "", h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "bets", class: "ltr" }, `${counts.bet_count}/${counts.count}`), " הימרו")));
+    return;
+  }
+
+  if (p === "leaderboard") {
+    setBg(null);
+    box.append(h("div", { style: "display:grid;gap:22px;justify-items:center;max-width:900px;margin:0 auto;width:100%" },
+      h("span", { class: "tag", style: "background:var(--sun)" }, "אחרי שאלה ", h("span", { class: "ltr" }, String(s.index + 1))),
+      h("h1", { class: "brand", style: "font-size:clamp(44px,6vw,80px)" }, "ארבעת המובילים"),
+      leaderboard(s.top || [], { big: true })));
     return;
   }
 

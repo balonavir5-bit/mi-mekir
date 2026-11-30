@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m3b";
-import { listenToGame } from "./realtime.js?v=m3b";
-import { bump, errorText, codeFromUrl } from "./ui.js?v=m3b";
-import { h, shape, rangeLabel, betPrompt, timerRing, syncClock } from "./game-ui.js?v=m3b";
+import { callApi } from "./api.js?v=m4";
+import { listenToGame } from "./realtime.js?v=m4";
+import { bump, errorText, codeFromUrl } from "./ui.js?v=m4";
+import { h, shape, rangeLabel, betPrompt, timerRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m4";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -13,6 +13,28 @@ let code = null, token = null, me = null;
 let state = null;
 let mine = { index: -1, answer: null, bet: null };
 let ring = null;
+let myScore = 0;
+let result = null;      // התוצאה האישית מהשרת: { index, total, rank, prev_rank, of, round }
+let loading = -1;       // אינדקס השאלה שהתוצאה שלה בטעינה
+let celebrated = -1;    // באיזו שאלה כבר הופיע קונפטי
+
+async function loadResult(index) {
+  if (loading === index) return;
+  loading = index;
+  const r = await callApi("my_result", { code, token });
+  loading = -1;
+  if (!r.ok || r.index !== state?.index) return;
+  result = r;
+  myScore = r.total;
+  render();
+}
+
+function placeCard(r) {
+  if (!r?.rank) return "";
+  return h("div", { class: "place" },
+    h("span", {}, "אתם במקום ", h("b", { class: "ltr" }, String(r.rank)), " מתוך ", h("span", { class: "ltr" }, String(r.of || "?"))),
+    moveBadge(r.rank, r.prev_rank));
+}
 
 function tile(svg, color, extra = "") {
   const t = h("div", { class: "tile " + extra, style: `background:${color}` });
@@ -23,7 +45,7 @@ function tile(svg, color, extra = "") {
 function header() {
   return h("div", { style: "width:100%;display:flex;justify-content:space-between;font:700 14px Rubik;opacity:.85" },
     h("span", {}, "שאלה ", h("span", { class: "ltr" }, `${state.index + 1}/${state.total}`)),
-    h("span", {}, me));
+    h("span", { style: "display:flex;gap:8px;align-items:center" }, me, h("span", { class: "hscore ltr" }, fmt(myScore))));
 }
 
 function setBg(kind) {
@@ -53,8 +75,15 @@ function render() {
 
   if (state.status === "ended") {
     setBg(null);
-    play.append(h("div", { style: "height:40px" }), h("h1", { class: "brand", style: "font-size:40px" }, "המשחק נגמר!"),
-      h("p", { class: "muted" }, "תודה ששיחקתם."));
+    if (!result) loadResult(state.index);
+    const first = result?.rank === 1;
+    play.append(h("div", { style: "height:30px" }),
+      first ? tile(STAR_SVG, "var(--sun)", "shake") : "",
+      h("h1", { class: "brand", style: "font-size:40px" }, first ? "ניצחתם!" : "המשחק נגמר!"),
+      result ? h("p", { style: "font:800 20px Rubik" }, "ניקוד סופי: ", h("span", { class: "ltr" }, fmt(result.total))) : "",
+      result?.rank ? h("div", { class: "place" }, h("span", {}, "סיימתם במקום ", h("b", { class: "ltr" }, String(result.rank)), " מתוך ", h("span", { class: "ltr" }, String(result.of || "?")))) : "",
+      h("p", { class: "muted" }, "תודה ששיחקתם!"));
+    if (first && celebrated !== "end") { celebrated = "end"; confetti(120); }
     return;
   }
 
@@ -120,16 +149,45 @@ function render() {
     return renderBetLocked();
   }
 
-  if (p === "reveal_truth") {
-    const right = mine.bet !== null && mine.bet === state.correct_range;
+  if (p === "reveal_truth" || p === "leaderboard") {
+    if (!result || result.index !== state.index || !result.round) {
+      loadResult(state.index);
+      setBg("quiet");
+      play.append(h("div", { style: "height:40px" }), h("p", { class: "muted" }, "בודקים את התוצאה שלכם…"));
+      return;
+    }
+    const rd = result.round;
+    if (p === "leaderboard") {
+      setBg(null);
+      play.append(h("div", { style: "height:24px" }), h("span", { class: "tag" }, "המובילים על המסך"),
+        h("h1", { style: "font-size:30px" }, "הניקוד שלכם: ", h("span", { class: "ltr" }, fmt(result.total))),
+        placeCard(result), h("p", { class: "muted" }, "הסתכלו על המסך הגדול…"));
+      return;
+    }
+    const right = rd.correct;
     setBg(right ? "locked" : null);
     const cr = state.ranges[state.correct_range];
-    play.append(h("div", { style: "height:16px" }),
+    const out = [h("div", { style: "height:8px" }),
       tile(right ? STAR_SVG : EYE_SVG, right ? "var(--sun)" : "var(--lav)"),
       h("h1", { class: "brand", style: "font-size:44px" }, right ? "צדקתם!" : "לא הפעם"),
-      h("p", { style: "font:800 20px Rubik" }, "התשובה: ", h("span", { class: "ltr" }, String(state.truth))),
-      h("div", { class: `chip c${state.correct_range}` }, shape(state.correct_range), "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(cr))),
-      h("p", { class: "muted" }, "הניקוד והמיקום יגיעו בשלב הבא של הבנייה."));
+      h("p", { style: "font:800 18px Rubik" }, "התשובה: ", h("span", { class: "ltr" }, String(state.truth)), " · ",
+        h("span", { class: `chip c${state.correct_range}` }, shape(state.correct_range), h("span", { class: "ltr" }, rangeLabel(cr))))];
+    if (right) {
+      const card = h("div", { class: "score-card" },
+        h("div", { class: "row" }, h("span", {}, "הימור נכון"), h("span", { class: "ltr" }, "+" + fmt(rd.base))),
+        h("div", { class: "row" }, h("span", {}, "בונוס מהירות"), h("span", { class: "ltr" }, "+" + fmt(rd.bonus))),
+        h("div", { class: "row", style: "align-items:baseline" }, h("span", {}, "בסבב הזה"), h("b", { class: "sum ltr" }, "+" + fmt(rd.points))));
+      out.push(card);
+      if (celebrated !== state.index) {
+        celebrated = state.index;
+        confetti();
+        setTimeout(() => floatPoints(card, "+" + fmt(rd.points)), 300);
+      }
+    } else {
+      out.push(h("p", { class: "muted" }, rd.bet === null || rd.bet === undefined ? "לא הימרתם בסבב הזה." : "הפעם לא קיבלתם נקודות. בשאלה הבאה!"));
+    }
+    out.push(placeCard(result));
+    play.append(...out);
     return;
   }
 }
@@ -153,6 +211,7 @@ function renderBetLocked() {
 function applyState(s) {
   syncClock(s.server_now);
   if (s.index !== mine.index) mine = { index: s.index, answer: null, bet: null };
+  if (result && (result.index !== s.index || (s.status === "live" && s.phase !== "reveal_truth" && s.phase !== "leaderboard"))) result = null;
   state = s;
   if (s.status !== "lobby") {
     $("wait").classList.add("hidden");
@@ -206,6 +265,7 @@ async function tryRejoin() {
     if (r.error === "player_not_found" || r.error === "game_not_found") localStorage.removeItem(tokenKey(code));
     return false;
   }
+  myScore = r.score || 0;
   showWaiting(r.nickname, r.count, r.game.status);
   mine = { index: r.state.index, answer: r.mine.answer, bet: r.mine.bet };
   listen();

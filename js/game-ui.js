@@ -79,3 +79,57 @@ export function countUp(el, target, ms = 1200) {
 }
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, reduceMotion() ? 0 : ms));
+
+// ---------- Milestone 4: ניקוד ודירוג ----------
+
+export const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+
+// קונפטי: חתיכות צבעוניות שנופלות. רק למי שצדק, ולא כשמבוקש פחות תנועה.
+export function confetti(count = 70) {
+  if (reduceMotion()) return;
+  const colors = ["var(--mag)", "var(--sun)", "var(--teal)", "var(--orange)", "var(--cream)"];
+  const box = h("div", { class: "confetti", "aria-hidden": "true" });
+  for (let i = 0; i < count; i++) {
+    const w = 6 + Math.random() * 8;
+    box.append(h("i", {
+      style: `left:${Math.random() * 100}%;width:${w}px;height:${w * (Math.random() < 0.5 ? 1 : 2.2)}px;background:${colors[i % 5]};` +
+        `--x:${(Math.random() - 0.5) * 160}px;--r:${(Math.random() - 0.5) * 1440}deg;animation-duration:${1.8 + Math.random() * 1.6}s;animation-delay:${Math.random() * 0.5}s;` +
+        (Math.random() < 0.3 ? "border-radius:50%" : ""),
+    }));
+  }
+  document.body.append(box);
+  setTimeout(() => box.remove(), 4200);
+}
+
+// נקודות שצפות מעל אלמנט: "+1,400".
+export function floatPoints(anchor, text) {
+  if (reduceMotion() || !anchor) return;
+  const f = h("span", { class: "floatpts ltr", "aria-hidden": "true" }, text);
+  anchor.append(f);
+  setTimeout(() => f.remove(), 1700);
+}
+
+// תג שינוי מיקום: ↑2 בטורקיז, ↓1 במג'נטה. בלי שינוי או בסבב הראשון: כלום.
+export function moveBadge(rank, prevRank) {
+  if (!prevRank || !rank || prevRank === rank) return "";
+  const up = prevRank > rank;
+  return h("span", { class: "mv " + (up ? "up" : "down"), "aria-label": up ? `עלה ${prevRank - rank} מקומות` : `ירד ${rank - prevRank} מקומות` },
+    up ? "↑" : "↓", h("span", { class: "ltr" }, String(Math.abs(prevRank - rank))));
+}
+
+// ארבעת המובילים. כל שורה מתחילה במקום הקודם שלה וגולשת למקום החדש.
+export function leaderboard(top, { big = false } = {}) {
+  const list = h("ol", { class: "lb" + (big ? " big" : "") });
+  const prevOrder = [...top].filter((p) => p.prev_rank).sort((a, b) => a.prev_rank - b.prev_rank).map((p) => p.nickname);
+  top.forEach((p, i) => {
+    const was = prevOrder.indexOf(p.nickname);
+    const from = p.prev_rank && was !== -1 ? `${(was - i) * 115}%` : p.prev_rank ? "160%" : "40%";
+    const row = h("li", { class: "lb-row", style: `--from:${from};--o:${p.prev_rank && was !== -1 ? 1 : 0};--d:${0.25 + i * 0.08}s` },
+      h("span", { class: `lb-rank c${i % 4} ltr` }, String(p.rank)),
+      h("span", { class: "lb-name" }, p.nickname),
+      moveBadge(p.rank, p.prev_rank),
+      h("b", { class: "lb-score ltr" }, fmt(p.score)));
+    list.append(row);
+  });
+  return list;
+}
