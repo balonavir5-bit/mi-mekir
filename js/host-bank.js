@@ -1,5 +1,5 @@
-import { errorText, avatar } from "./ui.js?v=m6";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m6";
+import { errorText, avatar } from "./ui.js?v=m7";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m7";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -423,6 +423,22 @@ export function initDemo(hostApi, onOpen) {
     if (r.ok) showDemo();
   });
   demoAvatars();
+  $("aiTestBtn").addEventListener("click", async () => {
+    $("aiTestBtn").disabled = true;
+    $("aiResults").replaceChildren();
+    let pass = 0;
+    for (let i = 0; i < 10; i++) {
+      $("aiScore").textContent = `${i}/10…`;
+      const r = await hostApi("host_ai_test", { i });
+      if (!r.ok) { $("aiResults").append(h("li", { class: "fail" }, "✕ " + errorText(r.error))); break; }
+      if (r.pass) pass++;
+      $("aiResults").append(h("li", { class: r.pass ? "pass" : "fail" },
+        (r.pass ? "✓ " : "✕ ") + r.question, h("br"),
+        h("span", { class: "muted" }, r.pass ? r.lines.join(" | ") : r.error === "ai_not_configured" ? "חסר GEMINI_API_KEY ב-Vercel" : (r.raw || []).join(" | ") || r.error)));
+    }
+    $("aiScore").textContent = `${pass}/10 ${pass >= 8 ? "✓ עבר" : "✕ מתחת ליעד"}`;
+    $("aiTestBtn").disabled = false;
+  });
 }
 
 export async function showDemo() {

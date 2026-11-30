@@ -134,3 +134,14 @@ export function leaderboard(top, { big = false } = {}) {
   });
   return list;
 }
+
+// טבעת טיימר לפי מצב המשחק: רגילה, או קפואה בזמן השהיה.
+export function stateRing(s, onEnd) {
+  if (!s.paused) return timerRing(s.phase_ends_at, s.duration || 15, onEnd);
+  const total = (s.duration || 15) * 1000;
+  const num = h("b", { class: "ltr" }, String(Math.ceil((s.remaining_ms || 0) / 1000)).padStart(2, "0"));
+  const ring = h("div", { class: "tring paused", role: "timer", "aria-label": "הטיימר מושהה" }, num, h("span", { class: "pz" }, "⏸"));
+  ring.style.setProperty("--p", Math.max(0, Math.min(100, ((s.remaining_ms || 0) / total) * 100)));
+  ring.stop = () => {};
+  return ring;
+}

@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m6";
-import { listenToGame, startPolling } from "./realtime.js?v=m6";
-import { avatar, bump, codeFromUrl } from "./ui.js?v=m6";
-import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock, leaderboard } from "./game-ui.js?v=m6";
+import { callApi } from "./api.js?v=m7";
+import { listenToGame, startPolling } from "./realtime.js?v=m7";
+import { avatar, bump, codeFromUrl } from "./ui.js?v=m7";
+import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m7";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -18,6 +18,13 @@ function renderQr(url) {
   $("qr").innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
 }
 
+const TROPHY = () => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 64 64");
+  s.innerHTML = '<path d="M18 6h28v14c0 9-6 16-14 16S18 29 18 20z" fill="#FFC531"/><path d="M18 11H8c0 9 4 14 11 15M46 11h10c0 9-4 14-11 15" fill="none" stroke="#FFC531" stroke-width="4" stroke-linecap="round"/><rect x="28" y="36" width="8" height="10" fill="#FFC531"/><rect x="18" y="46" width="28" height="8" rx="3" fill="#FF7A2F"/><path d="M27 15l5-4 5 4-2 7h-6z" fill="#FFF4E2" opacity=".85"/>';
+  return s;
+};
+
 function setBg(kind) {
   document.body.classList.remove("ph-quiet", "ph-truth");
   if (kind) document.body.classList.add("ph-" + kind);
@@ -31,6 +38,8 @@ function band() {
 }
 
 // גיבוי לנעילה: כשהזמן נגמר, גם מסך הקהל מבקש לנעול.
+const pausedTag = (s) => s.paused ? h("span", { class: "tag", style: "background:var(--sun);font-size:18px;padding:6px 16px" }, "⏸ מושהה") : "";
+
 function lockSoon() {
   setTimeout(() => callApi("host_lock", { code }), 700 + Math.random() * 600);
 }
@@ -53,11 +62,29 @@ async function render() {
   box.classList.remove("hidden");
 
   if (s.status === "ended") {
+    // אלוף הערב: זרקורים, גביע, שם הזוכה וקונפטי. אחר כך הדירוג הסופי.
     setBg("truth");
-    box.append(h("div", { style: "text-align:center;display:grid;gap:22px;justify-items:center;max-width:900px;margin:0 auto;width:100%" },
-      h("h1", { class: "brand", style: "font-size:clamp(52px,8vw,100px);text-shadow:0 6px 0 var(--mag)" }, "המשחק נגמר!"),
-      h("p", { style: "font:800 clamp(22px,2.6vw,32px) Rubik;color:var(--sun)" }, "הדירוג הסופי"),
-      leaderboard(s.top || [], { big: true })));
+    const top = s.top || [];
+    const champs = top.filter((p) => p.rank === 1);
+    if (!champs.length || !champs[0].score) {
+      box.append(h("div", { style: "text-align:center;display:grid;gap:22px;justify-items:center;max-width:900px;margin:0 auto;width:100%" },
+        h("h1", { class: "brand", style: "font-size:clamp(52px,8vw,100px);text-shadow:0 6px 0 var(--mag)" }, "המשחק נגמר!"),
+        top.length ? leaderboard(top, { big: true }) : ""));
+      return;
+    }
+    const names = champs.map((p) => p.nickname).join(" & ");
+    const hero = h("div", { class: "champ" },
+      h("div", { class: "trophy", "aria-hidden": "true" }, TROPHY()),
+      h("p", { class: "champ-title" }, champs.length > 1 ? "אלופי הערב!" : "אלוף הערב!"),
+      h("p", { class: "champ-name" }, names),
+      h("p", { class: "champ-score" }, h("span", { class: "ltr" }, fmt(champs[0].score)), " נקודות"));
+    const rest = h("div", { class: "hidden", style: "width:100%;max-width:820px;margin:0 auto" }, leaderboard(top, { big: false }));
+    box.append(hero, rest);
+    confetti(140);
+    await wait(3500);
+    if (!box.contains(hero)) return;
+    confetti(80);
+    rest.classList.remove("hidden"); rest.classList.add("rise");
     return;
   }
 
@@ -77,12 +104,12 @@ async function render() {
   if (p === "answering" || p === "answering_ended") {
     setBg(p === "answering_ended" ? "quiet" : null);
     const live = p === "answering";
-    if (live) ring = timerRing(s.phase_ends_at, s.duration || 15, lockSoon);
+    if (live) ring = stateRing(s, lockSoon);
     box.append(
       h("span", { class: "tag", style: "justify-self:center" }, live ? "שלב 1 · עונים" : "התשובות ננעלו"),
       h("h1", { style: "font-size:clamp(34px,5vw,64px);text-align:center;line-height:1.2" }, q.text),
       h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
-        ring || h("div", { class: "tile", style: "background:var(--sun)" }, "🔒"),
+        ring || h("div", { class: "tile", style: "background:var(--sun)" }, "🔒"), pausedTag(s),
         h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "ans", class: "ltr" }, `${counts.answered}/${counts.count}`), " ענו")));
     return;
   }
@@ -90,7 +117,7 @@ async function render() {
   if (p === "betting" || p === "betting_ended") {
     const live = p === "betting";
     setBg(live ? null : "quiet");
-    if (live) ring = timerRing(s.phase_ends_at, s.duration || 15, lockSoon);
+    if (live) ring = stateRing(s, lockSoon);
     const opts = h("div", { class: "opts grid2" });
     s.ranges.forEach((r, i) => opts.append(h("div", { class: `opt c${i}`, style: "font-size:clamp(26px,3.4vw,44px);cursor:default" }, shape(i), h("span", { class: "ltr" }, rangeLabel(r)))));
     box.append(
@@ -98,7 +125,7 @@ async function render() {
       h("h1", { style: "font-size:clamp(32px,4.6vw,58px);text-align:center" }, betPrompt(q), live ? " תהמרו עכשיו!" : ""),
       opts,
       h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
-        ring || "", h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "bets", class: "ltr" }, `${counts.bet_count}/${counts.count}`), " הימרו")));
+        ring || "", pausedTag(s), h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "bets", class: "ltr" }, `${counts.bet_count}/${counts.count}`), " הימרו")));
     return;
   }
 
@@ -194,7 +221,7 @@ async function init() {
     if (!p.ok || p.game.status === "lobby") return;
     const s = p.state;
     counts.count = p.count;
-    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index) return;
+    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index && s.paused === state.paused && s.phase_ends_at === state.phase_ends_at) return;
     setState(s);
   });
 

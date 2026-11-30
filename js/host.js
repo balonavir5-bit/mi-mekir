@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m6";
-import { listenToGame, startPolling } from "./realtime.js?v=m6";
-import { avatar, bump, errorText } from "./ui.js?v=m6";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m6";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m6";
-import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m6";
+import { callApi } from "./api.js?v=m7";
+import { listenToGame, startPolling } from "./realtime.js?v=m7";
+import { avatar, bump, errorText } from "./ui.js?v=m7";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m7";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m7";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m7";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -99,6 +99,12 @@ function runClock() {
   $("sLeft").textContent = "–";
   if (state?.phase !== "answering" && state?.phase !== "betting") return;
   lockAsked = false;
+  if (state.paused) {
+    const sec = Math.ceil((state.remaining_ms || 0) / 1000);
+    $("clock").textContent = `⏸ 0:${String(sec).padStart(2, "0")}`;
+    $("sLeft").textContent = sec;
+    return;
+  }
   const step = () => {
     const ms = remainingMs(state.phase_ends_at);
     const sec = Math.ceil(ms / 1000);
@@ -180,6 +186,30 @@ function renderDist(r) {
       h("b", { class: "ltr" }, String(noAnswer))));
 }
 
+// ---------- חומר לשיחה (AI) ----------
+let talkFor = null;
+async function loadTalk(force = false) {
+  const key = `${code}:${state.index}`;
+  if (!force && talkFor === key) return;
+  talkFor = key;
+  $("talk").classList.remove("hidden");
+  $("talkLines").replaceChildren(h("p", { class: "muted" }, "מנסחים…"));
+  $("talkAgain").disabled = true;
+  const r = await hostApi("host_talking_points", { code });
+  $("talkAgain").disabled = false;
+  if (talkFor !== key) return;
+  if (r.ok && r.lines) {
+    $("talkLines").replaceChildren(...r.lines.map((l) => h("p", { class: "bubble" }, l)));
+  } else {
+    // בלי AI: המספרים בלבד.
+    const s = state;
+    const nums = [`האמת: ${s.truth}`, `צדקו בהימור: ${s.winners}`, s.bets ? `הימורים לפי טווח: ${s.bets.join(" · ")}` : ""].filter(Boolean);
+    $("talkLines").replaceChildren(h("p", { class: "muted" }, r.error === "ai_not_configured" ? "ה-AI לא מוגדר עדיין (חסר GEMINI_API_KEY). המספרים בלבד:" : "חומר לשיחה לא זמין כרגע. המספרים בלבד:"),
+      ...nums.map((n) => h("p", { class: "bubble" }, n)));
+  }
+}
+$("talkAgain").addEventListener("click", () => loadTalk(true));
+
 function render() {
   const s = state;
   $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : s.status === "lobby" ? "Lobby" : PHASE_NAME[s.phase] || "";
@@ -201,6 +231,8 @@ function render() {
     $("lockBtn").classList.add("hidden");
     $("skipBtn").classList.add("hidden");
     $("endBtn").classList.add("hidden");
+    $("timeCtl").classList.add("hidden");
+    $("talk").classList.add("hidden");
     $("dist").classList.add("hidden");
     return;
   }
@@ -208,11 +240,14 @@ function render() {
   $("qtitle").textContent = `שאלה ${s.index + 1} מתוך ${s.total}`;
   $("qtext").textContent = s.question ? s.question.text : (answers?.index === s.index && answers.question ? answers.question.text + " (עוד לא מוצגת לקהל)" : "השאלה תוצג לקהל כשתלחצו על הכפתור.");
   const live = s.phase === "answering" || s.phase === "betting";
+  if (s.phase === "reveal_truth" || s.phase === "leaderboard") loadTalk(); else $("talk").classList.add("hidden");
   const lastQ = s.index + 1 >= s.total;
   $("endBtn").classList.remove("hidden");
   $("skipBtn").classList.toggle("hidden", s.phase !== "reveal_truth");
   $("skipBtn").textContent = lastQ ? "סיים משחק בלי מובילים ←" : "דלג לשאלה הבאה ←";
   $("lockBtn").classList.toggle("hidden", !live);
+  $("timeCtl").classList.toggle("hidden", !live);
+  $("pauseBtn").textContent = s.paused ? "▶ המשך" : "⏸ השהה";
   const nx = NEXT[s.phase];
   $("nextBtn").classList.toggle("hidden", !nx);
   if (nx) {
@@ -287,7 +322,7 @@ export async function openGame(gameCode, { quiet = false } = {}) {
     counts.count = p.count;
     if (p.game.status === "lobby") { $("count").textContent = p.count; return; }
     const s = p.state;
-    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index) {
+    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index && s.paused === state.paused && s.phase_ends_at === state.phase_ends_at) {
       counts.answered = s.answered ?? counts.answered; counts.bet_count = s.bet_count ?? counts.bet_count; showStats(); return;
     }
     setState(s);
@@ -333,6 +368,16 @@ $("skipBtn").addEventListener("click", async () => {
   $("skipBtn").disabled = false;
   if (r.ok) setState(r.state); else alertErr(r.error);
 });
+
+async function timeAction(btn, action, data = {}) {
+  btn.disabled = true;
+  const r = await hostApi(action, { code, ...data });
+  btn.disabled = false;
+  if (r.ok) setState(r.state); else alertErr(r.error);
+}
+$("pauseBtn").addEventListener("click", () => timeAction($("pauseBtn"), state?.paused ? "host_resume" : "host_pause"));
+$("plus5").addEventListener("click", () => timeAction($("plus5"), "host_add_time", { seconds: 5 }));
+$("plus10").addEventListener("click", () => timeAction($("plus10"), "host_add_time", { seconds: 10 }));
 
 $("lockBtn").addEventListener("click", async () => {
   $("lockBtn").disabled = true;

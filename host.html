@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m6">
+<link rel="stylesheet" href="css/base.css?v=m7">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -83,10 +83,22 @@
         </div>
         <p class="alert hidden" id="lowAlert">⚠ פחות ממחצית השחקנים ענו. אפשר לחכות, או לנעול ולהמשיך.</p>
         <p id="reveal" class="muted"></p>
+        <div id="talk" class="talk hidden" aria-live="polite">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="lbl" style="margin:0">💬 חומר לשיחה <span class="tag" style="background:var(--mag);color:var(--deep)">רק למנחה</span></span>
+            <button class="btn ghost sm" id="talkAgain" type="button">↻ נסח מחדש</button>
+          </div>
+          <div id="talkLines" style="display:grid;gap:8px"></div>
+        </div>
         <div style="display:flex;gap:12px;flex-wrap:wrap">
           <button class="btn" id="nextBtn"></button>
           <button class="btn ghost hidden" id="skipBtn">דלג לשאלה הבאה ←</button>
           <button class="btn ghost hidden" id="lockBtn">נעל עכשיו</button>
+          <span id="timeCtl" class="hidden" style="display:inline-flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ghost sm" id="pauseBtn">⏸ השהה</button>
+            <button class="btn ghost sm" id="plus5">+5 שניות</button>
+            <button class="btn ghost sm" id="plus10">+10 שניות</button>
+          </span>
           <button class="btn ghost danger" id="endBtn" style="margin-inline-start:auto">■ סיים משחק</button>
         </div>
         <p class="errt" id="cerr" role="alert"></p>
@@ -241,6 +253,15 @@
         <p class="errt" id="derr" role="alert"></p>
       </section>
       <section class="card" style="display:grid;gap:10px">
+        <h2 style="font-size:20px">בדיקת "חומר לשיחה" (AI)</h2>
+        <p class="muted">מריץ 10 קלטים קבועים מול Gemini, ובודק שכל תשובה בנויה נכון, משתמשת רק במספרים מהקלט ולא מזכירה אנשים. היעד: 8 מתוך 10 לפחות.</p>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <button class="btn ghost sm" id="aiTestBtn" type="button">▶ הרץ בדיקה</button>
+          <b id="aiScore" class="ltr"></b>
+        </div>
+        <ol id="aiResults" class="ai-results"></ol>
+      </section>
+      <section class="card" style="display:grid;gap:10px">
         <h2 style="font-size:20px">שאלות דוגמה</h2>
         <p class="muted">מוסיף למאגר 10 שאלות מוכנות (7 כן/לא ו-3 שאלות ידע). שאלה שכבר קיימת לא תתווסף פעמיים.</p>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -254,6 +275,6 @@
 
 <dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
 
-<script type="module" src="js/host.js?v=m6"></script>
+<script type="module" src="js/host.js?v=m7"></script>
 </body>
 </html>

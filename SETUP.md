@@ -49,3 +49,22 @@
 1. Supabase ← Project Settings ← General: רואים את ה-Region, למשל `eu-central-1 (Frankfurt)`.
 2. Vercel ← הפרויקט ← Settings ← Functions ← Function Region: בוחרים את האזור הקרוב ביותר (Frankfurt = `fra1`), ושומרים.
 3. Deployments ← Redeploy.
+
+# Milestone 7
+
+## חומר לשיחה (Gemini)
+1. נכנסים ל-https://aistudio.google.com ← Get API key ← Create API key (חינמי).
+2. Vercel ← Settings ← Environment Variables: מוסיפים `GEMINI_API_KEY` עם המפתח. **לא** לקוד.
+3. Deployments ← Redeploy.
+4. בקונסולה: לשונית Demo ← "הרץ בדיקה". היעד: 8/10 לפחות. רושמים את התוצאה ב-`ai-tests.md`.
+בלי המפתח המשחק עובד כרגיל, והקונסולה מציגה מספרים בלבד.
+
+## n8n: מחיקה יומית
+1. ב-n8n: Workflows ← Import from File ← `n8n/delete-old-games.json`.
+2. בצומת "מחיקה ב-Supabase" ← Credential ← Create new ← Header Auth: Name = `apikey`, Value = ה-Secret key של Supabase.
+3. Save ← Active.
+נמחקים רק משחקים שהופעלו (לא הספרייה) ושהסתיימו לפני יותר משבוע, או שנפתחו לפני יותר משבוע ולא הסתיימו. השחקנים נמחקים איתם. מאגר השאלות לא נמחק.
+
+בדיקה: מריצים ב-Supabase SQL Editor
+`insert into games (name, code, status, ended_at) values ('בדיקת מחיקה', '999999', 'ended', now() - interval '8 days');`
+ואז ב-n8n לוחצים Execute workflow. המשחק "בדיקת מחיקה" צריך להופיע בתוצאה ולהיעלם מהטבלה.

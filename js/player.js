@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m6";
-import { listenToGame, startPolling } from "./realtime.js?v=m6";
-import { bump, errorText, codeFromUrl } from "./ui.js?v=m6";
-import { h, shape, rangeLabel, betPrompt, timerRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m6";
+import { callApi } from "./api.js?v=m7";
+import { listenToGame, startPolling } from "./realtime.js?v=m7";
+import { bump, errorText, codeFromUrl } from "./ui.js?v=m7";
+import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m7";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -141,8 +141,8 @@ function render() {
   if (p === "answering") {
     if (mine.answer !== null) return renderLocked("הבחירה ננעלה ✓", mine.answer === "late" ? "הזמן נגמר." : `עניתם: ${q.options[mine.answer]}`, "עוד רגע מתחיל ההימור. תחשבו כמה אנשים כאן ענו כמוכם…");
     setBg(null);
-    ring = timerRing(state.phase_ends_at, state.duration || 15);
-    play.append(h("span", { class: "tag" }, "שלב 1 · עונים על עצמכם"), h("h1", { style: "font-size:26px;line-height:1.25" }, q.text), ring, h("div", { style: "flex:1" }));
+    ring = stateRing(state);
+    play.append(h("span", { class: "tag" }, state.paused ? "⏸ המנחה השהה את הזמן" : "שלב 1 · עונים על עצמכם"), h("h1", { style: "font-size:26px;line-height:1.25" }, q.text), ring, h("div", { style: "flex:1" }));
     if (q.type === "yes_no") {
       const yn = h("div", { class: "yn" });
       [["כן", 2], ["לא", 0]].forEach(([label, c], i) => {
@@ -172,7 +172,7 @@ function render() {
     if (mine.bet !== null && mine.bet !== "late") return renderBetLocked();
     if (mine.bet === "late") return renderLocked("הזמן נגמר", "לא נבחר הימור הפעם.", "", true);
     setBg("betting");
-    ring = timerRing(state.phase_ends_at, state.duration || 15);
+    ring = stateRing(state);
     ring.classList.add("ring-sun");
     const box = h("div", { class: "opts" });
     state.ranges.forEach((r, i) => {
@@ -271,7 +271,7 @@ function showWaiting(nickname, count, status) {
   if (status !== "lobby") $("waitText").textContent = "המשחק התחיל! השאלות יגיעו בקרוב.";
 }
 
-const sameStep = (a, b) => a && b && a.status === b.status && a.phase === b.phase && a.index === b.index;
+const sameStep = (a, b) => a && b && a.status === b.status && a.phase === b.phase && a.index === b.index && a.paused === b.paused && a.phase_ends_at === b.phase_ends_at;
 
 // גיבוי לחיבור החי: אם הודעה מהשרת לא הגיעה, בודקים בעצמנו כל כמה שניות.
 async function poll() {

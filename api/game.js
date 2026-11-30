@@ -1,6 +1,6 @@
 // הפונקציה היחידה של המשחק. ראו spec/ARCHITECTURE.md, סעיף "לוגיקה".
 // המפתחות נקראים ממשתני הסביבה של Vercel בלבד, ולעולם לא חוזרים לדפדפן.
-// SUPABASE_URL, SUPABASE_SECRET_KEY, ALLOWED_ORIGIN, HOST_USER_ID
+// SUPABASE_URL, SUPABASE_SECRET_KEY, ALLOWED_ORIGIN, HOST_USER_ID, GEMINI_API_KEY (ואופציונלי GEMINI_MODEL)
 
 import { createHash, randomBytes, randomInt } from "node:crypto";
 
@@ -77,7 +77,7 @@ function cleanNickname(n) {
   return s;
 }
 
-const GAME_FIELDS = "id,name,code,status,question_ids,current_index,phase,phase_started_at,phase_ends_at,player_count_at_start,current_round,settings";
+const GAME_FIELDS = "id,name,code,status,question_ids,current_index,phase,phase_started_at,phase_ends_at,player_count_at_start,current_round,settings,paused_remaining_ms";
 
 async function getGame(code) {
   const c = cleanCode(code);
@@ -157,6 +157,8 @@ function publicView(game, q, extra = {}) {
     phase_ends_at: game.phase_ends_at,
     duration: game.phase_ends_at && game.phase_started_at
       ? Math.round((Date.parse(game.phase_ends_at) - Date.parse(game.phase_started_at)) / 1000) : null,
+    paused: game.paused_remaining_ms !== null && game.paused_remaining_ms !== undefined,
+    remaining_ms: game.paused_remaining_ms ?? null,
     server_now: nowIso(),
     demo: !!game.settings?.demo,
     ...extra,
@@ -188,6 +190,13 @@ async function transition(game, from, patch) {
     patch, "return=representation"
   );
   return data?.[0] ? { ...game, ...data[0] } : null;
+}
+
+async function finishTimeChange(code, next) {
+  const g = next || await getGame(code);
+  const q = await getQuestion(g);
+  if (next) await announce(g, q);
+  return { ok: true, state: publicView(g, q) };
 }
 
 async function announce(game, q) {
@@ -373,6 +382,94 @@ const SAMPLE_QUESTIONS = [
   { text: "איזה כוכב לכת הכי קרוב לשמש?", type: "knowledge", options: ["נוגה", "מאדים", "כוכב חמה", "צדק"], correct_option: 2 },
 ];
 
+// ---------- AI: חומר לשיחה (Gemini Flash) ----------
+// נשלחים רק מספרים וטקסט השאלה. בלי כינויים ובלי מזהים. ראו spec/ARCHITECTURE.md סעיף 4.
+
+const AI_SYSTEM = `אתה עוזר למנחה של שעשועון משפחתי בעברית. השחקנים ענו על שאלה על עצמם, ואז הימרו כמה אנשים בחדר ענו "כן" (או ענו נכון, בשאלת ידע).
+תקבל JSON עם הנתונים של הסבב. כתוב 2 או 3 שורות קצרות שהמנחה יכול להגיד בקול, כל שורה עד 120 תווים.
+כללים מחייבים:
+1. השתמש רק במספרים שמופיעים בקלט. אל תמציא עובדות, אחוזים או מספרים חדשים.
+2. אל תנחש מי ענה מה, ואל תזכיר שום אדם או שם.
+3. הומור משפחתי ועדין. בלי ללעוג ובלי להביך.
+החזר JSON בלבד, במבנה {"lines": ["...", "..."]}.`;
+
+// בודק את תשובת המודל. שורה עם מספר שלא בקלט, או עם כינוי של שחקן, נזרקת.
+export function validateLines(raw, input, names = []) {
+  const lines = Array.isArray(raw?.lines) ? raw.lines : null;
+  if (!lines) return null;
+  const allowed = new Set(JSON.stringify(input).match(/\d+/g) || []);
+  const clean = lines
+    .filter((l) => typeof l === "string")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l && l.length <= 120)
+    .filter((l) => !l.includes("%") && (l.match(/\d+/g) || []).every((n) => allowed.has(n)))
+    .filter((l) => !names.some((n) => n && l.includes(n)));
+  return clean.length >= 2 ? clean.slice(0, 3) : null;
+}
+
+async function askGemini(input) {
+  if (!process.env.GEMINI_API_KEY) return { error: "ai_not_configured" };
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: AI_SYSTEM }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+        generationConfig: {
+          temperature: 0.9, maxOutputTokens: 400, responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: { lines: { type: "ARRAY", items: { type: "STRING" } } }, required: ["lines"] },
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+    });
+    if (!r.ok) { console.error("gemini", r.status, (await r.text()).slice(0, 300)); return { error: "ai_unavailable" }; }
+    const data = await r.json();
+    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+    try { return { raw: JSON.parse(text) }; } catch { return { error: "ai_bad_format" }; }
+  } catch (e) {
+    console.error("gemini", e.name);
+    return { error: "ai_unavailable" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// הקלט למודל: מספרים בלבד, וטקסט השאלה.
+function talkingInput(q, round, rows) {
+  const answers = q.options.map(() => 0);
+  rows.forEach((r) => { const a = r.rounds?.[round.k]?.answer; if (a !== undefined && a !== null && answers[a] !== undefined) answers[a]++; });
+  return {
+    question: String(q.text).slice(0, 300),
+    type: q.type === "knowledge" ? "ידע" : "כן/לא",
+    players: rows.length,
+    answers: q.options.map((label, i) => ({ option: label, count: answers[i] })),
+    ...(q.type === "knowledge" ? { correct_option: q.options[q.correct_option] } : {}),
+    truth: round.truth,
+    bets: (round.ranges || []).map((r, i) => ({ range: r.max === null ? `${r.min}+` : `${r.min}-${r.max}`, count: round.bets?.[i] ?? 0 })),
+    correct_range: round.ranges?.[round.correct_range] ? (round.ranges[round.correct_range].max === null ? `${round.ranges[round.correct_range].min}+` : `${round.ranges[round.correct_range].min}-${round.ranges[round.correct_range].max}`) : null,
+    winners: round.winners,
+  };
+}
+
+// עשרה קלטים קבועים לבדיקה. מתועדים ב-ai-tests.md.
+export const AI_TESTS = [
+  { question: "מי כאן ישן פעם לילה שלם על ערסל?", type: "כן/לא", players: 12, answers: [{ option: "כן", count: 4 }, { option: "לא", count: 8 }], truth: 4, bets: [{ range: "0-3", count: 3 }, { range: "4-7", count: 6 }, { range: "8-11", count: 2 }, { range: "12+", count: 1 }], correct_range: "4-7", winners: 6 },
+  { question: "מי כאן אכל פעם פיצה עם אננס?", type: "כן/לא", players: 20, answers: [{ option: "כן", count: 17 }, { option: "לא", count: 3 }], truth: 17, bets: [{ range: "0-5", count: 2 }, { range: "6-11", count: 9 }, { range: "12-17", count: 7 }, { range: "18+", count: 2 }], correct_range: "12-17", winners: 7 },
+  { question: "מי כאן נולד מחוץ לישראל?", type: "כן/לא", players: 8, answers: [{ option: "כן", count: 0 }, { option: "לא", count: 8 }], truth: 0, bets: [{ range: "0-2", count: 1 }, { range: "3-4", count: 4 }, { range: "5-6", count: 3 }, { range: "7+", count: 0 }], correct_range: "0-2", winners: 1 },
+  { question: "מי כאן יודע לשרוק עם שתי אצבעות?", type: "כן/לא", players: 30, answers: [{ option: "כן", count: 30 }, { option: "לא", count: 0 }], truth: 30, bets: [{ range: "0-7", count: 5 }, { range: "8-15", count: 15 }, { range: "16-23", count: 10 }, { range: "24+", count: 0 }], correct_range: "24+", winners: 0 },
+  { question: "מה עיר הבירה של אוסטרליה?", type: "ידע", players: 15, answers: [{ option: "סידני", count: 9 }, { option: "מלבורן", count: 2 }, { option: "קנברה", count: 3 }, { option: "פרת'", count: 1 }], correct_option: "קנברה", truth: 3, bets: [{ range: "0-3", count: 4 }, { range: "4-7", count: 8 }, { range: "8-11", count: 2 }, { range: "12+", count: 1 }], correct_range: "0-3", winners: 4 },
+  { question: "כמה רגליים יש לעכביש?", type: "ידע", players: 10, answers: [{ option: "6", count: 3 }, { option: "8", count: 7 }, { option: "10", count: 0 }, { option: "12", count: 0 }], correct_option: "8", truth: 7, bets: [{ range: "0-2", count: 0 }, { range: "3-5", count: 2 }, { range: "6-8", count: 6 }, { range: "9+", count: 2 }], correct_range: "6-8", winners: 6 },
+  { question: "מי כאן שכח פעם יום הולדת של מישהו קרוב?", type: "כן/לא", players: 25, answers: [{ option: "כן", count: 13 }, { option: "לא", count: 12 }], truth: 13, bets: [{ range: "0-6", count: 8 }, { range: "7-13", count: 10 }, { range: "14-20", count: 5 }, { range: "21+", count: 2 }], correct_range: "7-13", winners: 10 },
+  { question: "מי כאן עלה פעם על במה מול קהל?", type: "כן/לא", players: 5, answers: [{ option: "כן", count: 5 }, { option: "לא", count: 0 }], truth: 5, bets: [{ range: "0-1", count: 0 }, { range: "2-3", count: 2 }, { range: "4-5", count: 3 }, { range: "6+", count: 0 }], correct_range: "4-5", winners: 3 },
+  { question: "איזה כוכב לכת הכי קרוב לשמש?", type: "ידע", players: 40, answers: [{ option: "נוגה", count: 10 }, { option: "מאדים", count: 6 }, { option: "כוכב חמה", count: 22 }, { option: "צדק", count: 2 }], correct_option: "כוכב חמה", truth: 22, bets: [{ range: "0-10", count: 6 }, { range: "11-21", count: 20 }, { range: "22-32", count: 12 }, { range: "33+", count: 2 }], correct_range: "22-32", winners: 12 },
+  { question: "מי כאן מעדיף חורף על פני קיץ?", type: "כן/לא", players: 50, answers: [{ option: "כן", count: 21 }, { option: "לא", count: 29 }], truth: 21, bets: [{ range: "0-12", count: 9 }, { range: "13-25", count: 25 }, { range: "26-38", count: 14 }, { range: "39+", count: 2 }], correct_range: "13-25", winners: 25 },
+];
+
 // ---------- פעולות ----------
 
 const actions = {
@@ -515,13 +612,13 @@ const actions = {
     if (to === "answering" && game.phase === "question_ready") {
       next = await transition(game, "question_ready", {
         phase: "answering", phase_started_at: new Date(now).toISOString(),
-        phase_ends_at: new Date(now + q.answer_seconds * 1000).toISOString(), current_round: {},
+        phase_ends_at: new Date(now + q.answer_seconds * 1000).toISOString(), current_round: {}, paused_remaining_ms: null,
       });
     } else if (to === "betting" && game.phase === "answering_ended") {
       const ranges = Array.isArray(q.bet_ranges) && q.bet_ranges.length === 4 ? q.bet_ranges : autoRanges(game.player_count_at_start || 0);
       next = await transition(game, "answering_ended", {
         phase: "betting", phase_started_at: new Date(now).toISOString(),
-        phase_ends_at: new Date(now + q.bet_seconds * 1000).toISOString(),
+        phase_ends_at: new Date(now + q.bet_seconds * 1000).toISOString(), paused_remaining_ms: null,
         current_round: { ...game.current_round, ranges },
       });
     } else if (to === "reveal_bets" && game.phase === "betting_ended") {
@@ -591,6 +688,65 @@ const actions = {
     return { ok: true, code: made.code, name: made.name };
   },
 
+  // ---------- שליטה בזמן: השהיה, המשך, ועוד שניות ----------
+
+  async host_pause({ code }) {
+    const game = await getGame(code);
+    if (game.status !== "live" || !["answering", "betting"].includes(game.phase)) throw new ApiError("no_timer", 409);
+    if (game.paused_remaining_ms !== null && game.paused_remaining_ms !== undefined) return { ok: true, state: publicView(game, await getQuestion(game)) };
+    const remaining = Math.max(0, Date.parse(game.phase_ends_at) - Date.now());
+    if (remaining <= 0) throw new ApiError("time_up", 409);
+    const total = Date.parse(game.phase_ends_at) - Date.parse(game.phase_started_at);
+    const next = await transition(game, game.phase, { paused_remaining_ms: remaining, current_round: { ...game.current_round, pause_total_ms: total } });
+    return finishTimeChange(code, next);
+  },
+
+  async host_resume({ code }) {
+    const game = await getGame(code);
+    if (game.paused_remaining_ms === null || game.paused_remaining_ms === undefined) return { ok: true, state: publicView(game, await getQuestion(game)) };
+    const ends = Date.now() + game.paused_remaining_ms;
+    const total = game.current_round?.pause_total_ms || game.paused_remaining_ms;
+    // מזיזים גם את זמן ההתחלה, כדי שזמן ההשהיה לא ייחשב לזמן התגובה של השחקנים.
+    const next = await transition(game, game.phase, {
+      paused_remaining_ms: null, phase_ends_at: new Date(ends).toISOString(), phase_started_at: new Date(ends - total).toISOString(),
+    });
+    return finishTimeChange(code, next);
+  },
+
+  async host_add_time({ code, seconds }) {
+    const add = Number(seconds) === 10 ? 10_000 : 5_000;
+    const game = await getGame(code);
+    if (game.status !== "live" || !["answering", "betting"].includes(game.phase)) throw new ApiError("no_timer", 409);
+    const paused = game.paused_remaining_ms !== null && game.paused_remaining_ms !== undefined;
+    const patch = paused
+      ? { paused_remaining_ms: game.paused_remaining_ms + add, current_round: { ...game.current_round, pause_total_ms: (game.current_round?.pause_total_ms || 0) + add } }
+      : { phase_ends_at: new Date(Math.max(Date.now(), Date.parse(game.phase_ends_at)) + add).toISOString() };
+    const next = await transition(game, game.phase, patch);
+    return finishTimeChange(code, next);
+  },
+
+  // חומר לשיחה למנחה אחרי חשיפת האמת. בכשל: lines=null, והקונסולה מציגה מספרים בלבד.
+  async host_talking_points({ code }) {
+    const game = await getGame(code);
+    if (game.status !== "live" || phaseAt(game.phase) < phaseAt("reveal_truth")) throw new ApiError("too_early", 409);
+    const q = await getQuestion(game);
+    const players = await listPlayers(game.id, "nickname,rounds");
+    const input = talkingInput(q, { ...game.current_round, k: qKey(game.current_index) }, players);
+    console.log("ai_input", JSON.stringify(input)); // ביומן: אפשר לוודא שאין כינויים
+    const r = await askGemini(input);
+    const lines = r.raw ? validateLines(r.raw, input, players.map((p) => p.nickname)) : null;
+    return { ok: true, lines, error: lines ? undefined : r.error || "ai_bad_format", input };
+  },
+
+  // בדיקת ה-AI: מריץ קלט אחד מתוך 10 הקלטים הקבועים (i = 0..9) ומחזיר אם עבר.
+  async host_ai_test({ i }) {
+    const n = clampInt(i, 0, AI_TESTS.length - 1, "bad_test");
+    const input = AI_TESTS[n];
+    const r = await askGemini(input);
+    const lines = r.raw ? validateLines(r.raw, input) : null;
+    return { ok: true, i: n, question: input.question, pass: !!lines, lines, raw: r.raw?.lines || null, error: lines ? undefined : r.error || "ai_bad_format" };
+  },
+
   // סיום המשחק בכל רגע. הניקוד עד עכשיו נשמר, והדירוג הסופי מוצג.
   async host_end({ code }) {
     const game = await getGame(code);
@@ -614,10 +770,11 @@ const actions = {
     const to = map[game.phase];
     if (game.status !== "live" || !to) return { ok: true, locked: false };
     const ends = Date.parse(game.phase_ends_at || 0);
+    if (!force && game.paused_remaining_ms !== null && game.paused_remaining_ms !== undefined) return { ok: true, locked: false, paused: true };
     if (!force && Date.now() < ends - 300) return { ok: true, locked: false, too_early: true };
     // במשחק Demo: השחקנים הווירטואליים "עונים" רגע לפני הנעילה.
     if (game.settings?.demo) await fillVirtual(game, await getQuestion(game), game.phase === "answering" ? "answer" : "bet");
-    const next = await transition(game, game.phase, { phase: to, phase_ends_at: new Date(Math.min(Date.now(), ends)).toISOString() });
+    const next = await transition(game, game.phase, { phase: to, phase_ends_at: new Date(Math.min(Date.now(), ends)).toISOString(), paused_remaining_ms: null });
     if (next) await announce(next, await getQuestion(next));
     return { ok: true, locked: !!next };
   },
@@ -708,7 +865,8 @@ async function submit(code, token, field, phase, option) {
   const game = await getGame(code);
   if (game.status !== "live" || game.phase !== phase) throw new ApiError("phase_closed", 409);
   const now = Date.now();
-  if (now > Date.parse(game.phase_ends_at)) throw new ApiError("time_up", 409);
+  const paused = game.paused_remaining_ms !== null && game.paused_remaining_ms !== undefined;
+  if (!paused && now > Date.parse(game.phase_ends_at)) throw new ApiError("time_up", 409);
 
   const q = await getQuestion(game);
   const max = field === "bet" ? 4 : (q.options || []).length;
