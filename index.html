@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m7b">
+<link rel="stylesheet" href="css/base.css?v=m8">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל?</title>
 </head>
@@ -33,8 +33,11 @@
 
   <!-- מסך המתנה -->
   <section id="wait" class="hidden" style="display:flex;flex-direction:column;gap:16px;align-items:center">
-    <div style="height:30px"></div>
-    <div class="tile" style="background:var(--orange)"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><circle cx="17.5" cy="9" r="2.5"/><path d="M2.5 20.5c0-3.7 2.9-6.3 6.5-6.3s6.5 2.6 6.5 6.3M16 14.4c3 .1 5.5 2 5.5 5.3"/></g></svg></div>
+    <div class="mychar">
+      <div id="myAv"></div>
+      <button class="btn small hidden" id="swapAv" type="button">🎲 החלף דמות</button>
+      <p class="muted hidden" id="swapNote" style="font-size:14px;margin:0"></p>
+    </div>
     <h1 style="font-size:30px">אתם בפנים, <span id="me"></span>!</h1>
     <p class="muted" id="waitText">מחכים לשאר השחקנים…<br>המשחק יתחיל כשהמנחה ילחץ התחל.</p>
     <div class="card" style="width:100%"><b id="count" class="ltr" style="font:900 36px Rubik">0</b><div class="muted">שחקנים מחוברים</div></div>
@@ -43,6 +46,6 @@
   <!-- מסך המשחק: נבנה מחדש בכל שלב -->
   <section id="play" class="hidden" style="display:flex;flex-direction:column;gap:16px;align-items:center;flex:1" aria-live="polite"></section>
 </main>
-<script type="module" src="js/player.js?v=m7b"></script>
+<script type="module" src="js/player.js?v=m8"></script>
 </body>
 </html>

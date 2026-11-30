@@ -68,6 +68,24 @@ async function broadcast(code, event, payload) {
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const cleanCode = (c) => String(c || "").replace(/\D/g, "").slice(0, 6);
 const qKey = (i) => `q${i}`;
+
+// ---------- דמויות שחקנים ----------
+// הדמות נשמרת ב-rounds.av (בלי שינוי טבלה). av % 50 = הדמות, Math.floor(av / 50) = צבע המסגרת.
+const AVATARS = 50;
+const avOf = (p) => (Number.isInteger(p?.rounds?.av) ? p.rounds.av : null);
+// הדמות הפחות בשימוש, בהגרלה בין השוות. כך אין כפולה עד שכל ה-50 תפוסות, ואז הסדרה חוזרת עם מסגרת אחרת.
+function pickAvatar(others, avoid = null) {
+  const used = new Array(AVATARS).fill(0);
+  for (const p of others) { const a = avOf(p); if (a !== null) used[a % AVATARS]++; }
+  let pool = [];
+  let min = Infinity;
+  for (let i = 0; i < AVATARS; i++) {
+    if (i === avoid) continue;
+    if (used[i] < min) { min = used[i]; pool = [i]; } else if (used[i] === min) pool.push(i);
+  }
+  const k = pool[Math.floor(Math.random() * pool.length)];
+  return k + AVATARS * min;
+}
 const nowIso = () => new Date().toISOString();
 
 function cleanNickname(n) {
@@ -173,6 +191,7 @@ function publicView(game, q, extra = {}) {
     view.truth = round.truth;
     view.correct_range = round.correct_range;
     view.winners = round.winners;
+    view.winners_list = round.winners_list || [];
     if (q?.type === "knowledge") view.correct_option = q.correct_option;
   }
   return view;
@@ -235,7 +254,7 @@ async function scoreRound(game, q, correct_range, loaded) {
       total_score: p.total_score, correct_count: p.correct_count, total_bet_ms: p.total_bet_ms, rank: p.rank, prev_rank: p.prev_rank,
     })), "resolution=merge-duplicates,return=minimal");
   }
-  const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, score: p.total_score, rank: p.rank, prev_rank: p.prev_rank }));
+  const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, av: avOf(p), score: p.total_score, rank: p.rank, prev_rank: p.prev_rank }));
   return { players: ranked, top };
 }
 
@@ -269,7 +288,7 @@ function tokenExpiry(token) {
 }
 
 // פעולות שלא דורשות כניסה: שחקנים, מסך הקהל, ונעילה בסוף הזמן (שהשרת בודק בעצמו).
-const PUBLIC_ACTIONS = new Set(["ping", "public_state", "join", "rejoin", "my_result", "submit_answer", "submit_bet"]);
+const PUBLIC_ACTIONS = new Set(["ping", "public_state", "join", "swap_avatar", "rejoin", "my_result", "submit_answer", "submit_bet"]);
 const needsHost = (body) => !PUBLIC_ACTIONS.has(body.action) && !(body.action === "host_lock" && !body.force);
 
 // ---------- בדיקת שאלה לפני שמירה ----------
@@ -609,7 +628,7 @@ const actions = {
     const rows = list.map((p) => {
       const e = p.rounds?.[k] || {};
       return {
-        nickname: p.nickname, rank: p.rank, prev_rank: p.prev_rank ?? null, score: p.total_score, correct: p.correct_count,
+        nickname: p.nickname, av: avOf(p), rank: p.rank, prev_rank: p.prev_rank ?? null, score: p.total_score, correct: p.correct_count,
         answer: e.answer ?? null, bet: e.bet ?? null, answer_ms: e.answer_ms ?? null, bet_ms: e.bet_ms ?? null,
         points: e.points ?? null, right: e.points !== undefined ? !!e.correct : null,
       };
@@ -670,9 +689,13 @@ const actions = {
       const truth = players.filter((p) => { const a = p.rounds?.[k]?.answer; return a !== undefined && a !== null && isCorrectAnswer(q, a); }).length;
       const ranges = game.current_round.ranges;
       const correct_range = ranges.findIndex((r) => inRange(truth, r));
-      const winners = players.filter((p) => p.rounds?.[k]?.bet === correct_range).length;
+      const won = players.filter((p) => p.rounds?.[k]?.bet === correct_range)
+        .sort((a, b) => (a.rounds[k].bet_ms ?? 0) - (b.rounds[k].bet_ms ?? 0));
+      const winners = won.length;
+      // "מי צדק?": עד 12 הראשונים, מהמהיר לאיטי.
+      const winners_list = won.slice(0, 12).map((p) => ({ nickname: p.nickname, av: avOf(p) }));
       const { top } = await scoreRound(game, q, correct_range, players);
-      next = await transition(game, "reveal_bets", { phase: "reveal_truth", current_round: { ...game.current_round, truth, correct_range, winners, top, of: players.length } });
+      next = await transition(game, "reveal_bets", { phase: "reveal_truth", current_round: { ...game.current_round, truth, correct_range, winners, winners_list, top, of: players.length } });
     } else if (to === "leaderboard" && game.phase === "reveal_truth") {
       next = await transition(game, "reveal_truth", { phase: "leaderboard" });
     } else if (to === "next" && (game.phase === "leaderboard" || game.phase === "reveal_truth")) {
@@ -718,9 +741,12 @@ const actions = {
     const made = await insertGame(cleanText(name, 60), ids, "lobby");
     const game = await getGame(made.code);
     await db("PATCH", `games?id=eq.${game.id}`, { settings: { ...(game.settings || {}), demo: true } });
-    const rows = VIRTUAL_NAMES.slice(0, n).map((nick) => ({
-      game_id: game.id, nickname: nick + " 🤖", token_hash: sha256(randomBytes(16).toString("hex")), is_virtual: true,
-    }));
+    const taken = [];
+    const rows = VIRTUAL_NAMES.slice(0, n).map((nick) => {
+      const av = pickAvatar(taken);
+      taken.push({ rounds: { av } });
+      return { game_id: game.id, nickname: nick + " 🤖", token_hash: sha256(randomBytes(16).toString("hex")), is_virtual: true, rounds: { av } };
+    });
     await db("POST", "players", rows, "return=minimal");
     return { ok: true, code: made.code, name: made.name };
   },
@@ -789,9 +815,9 @@ const actions = {
     const game = await getGame(code);
     if (game.status === "ended") return { ok: true, state: publicView(game, null) };
     if (game.status !== "live" && game.status !== "lobby") throw new ApiError("game_not_live", 409);
-    const players = await listPlayers(game.id, "id,nickname,total_score,correct_count,total_bet_ms,rank,prev_rank");
+    const players = await listPlayers(game.id, "id,nickname,rounds,total_score,correct_count,total_bet_ms,rank,prev_rank");
     const ranked = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
-    const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, score: p.total_score, rank: p.rank, prev_rank: p.prev_rank ?? null }));
+    const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, av: avOf(p), score: p.total_score, rank: p.rank, prev_rank: p.prev_rank ?? null }));
     const { data } = await db("PATCH", `games?id=eq.${game.id}&status=in.(lobby,live)`,
       { status: "ended", ended_at: nowIso(), phase_ends_at: null, current_round: { ...(game.current_round || {}), top, of: ranked.length } }, "return=representation");
     const next = data?.[0] ? { ...game, ...data[0] } : await getGame(code);
@@ -819,7 +845,8 @@ const actions = {
   async public_state({ code }) {
     const game = await getGame(code);
     if (game.status === "draft") throw new ApiError("game_not_found", 404);
-    const players = await listPlayers(game.id);
+    // הדמויות נחוצות רק בהמתנה; בזמן המשחק לא מושכים את כל ה-rounds בכל רענון.
+    const players = await listPlayers(game.id, game.status === "lobby" ? "id,nickname,joined_at,rounds" : "id,nickname,joined_at");
     const q = await getQuestion(game);
     const extra = { count: players.length };
     if (game.status === "live") {
@@ -830,7 +857,7 @@ const actions = {
       ok: true,
       game: { name: game.name, code: game.code, status: game.status },
       count: players.length,
-      players: players.map((p) => p.nickname),
+      players: players.map((p) => ({ nickname: p.nickname, av: avOf(p) })),
       max: MAX_PLAYERS,
       state: publicView(game, q, extra),
     };
@@ -842,23 +869,51 @@ const actions = {
     if (game.status === "draft") throw new ApiError("game_not_found", 404);
     if (game.status !== "lobby") throw new ApiError("game_started", 409);
 
-    const before = await listPlayers(game.id);
+    const before = await listPlayers(game.id, "id,joined_at,rounds");
     if (before.length >= MAX_PLAYERS) throw new ApiError("game_full", 409);
 
     const token = randomBytes(24).toString("base64url");
-    const { status, data } = await db("POST", "players", { game_id: game.id, nickname: nick, token_hash: sha256(token) }, "return=representation");
+    let av = pickAvatar(before);
+    const { status, data } = await db("POST", "players", { game_id: game.id, nickname: nick, token_hash: sha256(token), rounds: { av } }, "return=representation");
     if (status === 409) throw new ApiError("nickname_taken", 409);
     const me = data[0];
 
     // בדיקה אחרי הכתיבה: אם בו-זמנית נכנסו יותר מ-50, המאוחרים יוצאים.
-    const after = await listPlayers(game.id);
-    if (after.findIndex((p) => p.id === me.id) >= MAX_PLAYERS) {
+    const after = await listPlayers(game.id, "id,joined_at,rounds");
+    const pos = after.findIndex((p) => p.id === me.id);
+    if (pos >= MAX_PLAYERS) {
       await db("DELETE", `players?id=eq.${me.id}`);
       throw new ApiError("game_full", 409);
     }
+    // שניים שנכנסו באותו רגע וקיבלו אותה דמות: המאוחר מקבל דמות פנויה.
+    const earlier = after.slice(0, pos);
+    if (earlier.some((p) => avOf(p) === av)) {
+      const others = after.filter((p) => p.id !== me.id);
+      const fixed = pickAvatar(others);
+      if (fixed !== av) {
+        av = fixed;
+        await db("PATCH", `players?id=eq.${me.id}`, { rounds: { ...(me.rounds || {}), av } });
+      }
+    }
 
-    await broadcast(game.code, "player_joined", { nickname: nick, count: after.length });
-    return { ok: true, token, nickname: nick, game: { name: game.name, code: game.code, status: game.status }, count: after.length };
+    await broadcast(game.code, "player_joined", { nickname: nick, av, count: after.length });
+    return { ok: true, token, nickname: nick, av, swapped: false, game: { name: game.name, code: game.code, status: game.status }, count: after.length };
+  },
+
+  // החלפת דמות: פעם אחת, רק לפני שהמשחק מתחיל.
+  async swap_avatar({ code, token }) {
+    const game = await getGame(code);
+    if (game.status !== "lobby") throw new ApiError("game_started", 409);
+    const me = await getPlayer(game, token);
+    if (me.rounds?.av_swapped) throw new ApiError("swap_used", 409);
+    const others = (await listPlayers(game.id, "id,rounds")).filter((p) => p.id !== me.id);
+    const cur = avOf(me);
+    const av = pickAvatar(others, cur === null ? null : cur % AVATARS);
+    const { data } = await db("PATCH", `players?id=eq.${me.id}&rounds->>av_swapped=is.null`,
+      { rounds: { ...(me.rounds || {}), av, av_swapped: true } }, "return=representation");
+    if (!data?.length) throw new ApiError("swap_used", 409);
+    await broadcast(game.code, "player_avatar", { nickname: me.nickname, av });
+    return { ok: true, av, swapped: true };
   },
 
   // חזרה אחרי רענון או ניתוק: המצב הציבורי, ועוד מה שהשחקן עצמו בחר בשאלה הנוכחית.
@@ -868,7 +923,7 @@ const actions = {
     const players = await listPlayers(game.id);
     const mine = me.rounds?.[qKey(game.current_index)] || {};
     return {
-      ok: true, nickname: me.nickname, score: me.total_score || 0, rank: me.rank ?? null,
+      ok: true, nickname: me.nickname, av: avOf(me), swapped: !!me.rounds?.av_swapped, score: me.total_score || 0, rank: me.rank ?? null,
       game: { name: game.name, code: game.code, status: game.status }, count: players.length,
       state: publicView(game, await getQuestion(game)),
       mine: { answer: mine.answer ?? null, bet: mine.bet ?? null },

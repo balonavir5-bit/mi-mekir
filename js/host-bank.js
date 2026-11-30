@@ -1,5 +1,5 @@
-import { errorText, avatar } from "./ui.js?v=m7b";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m7b";
+import { errorText, avatar } from "./ui.js?v=m8";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m8";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -402,7 +402,7 @@ const DEMO_NAMES = ["דני", "מיכל", "יוסי", "רותם", "אבי", "ש�
 function demoAvatars() {
   const n = Number($("demoCount").value);
   $("demoCountVal").textContent = n;
-  $("demoAvs").replaceChildren(...DEMO_NAMES.slice(0, n).map((x) => avatar(x + " 🤖")));
+  $("demoAvs").replaceChildren(...DEMO_NAMES.slice(0, n).map((x, i) => avatar(x + " 🤖", { av: (i * 7) % 50 })));
 }
 
 // הסבר קצר לכשל בבדיקה, כדי שיהיה ברור מה לתקן.

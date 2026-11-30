@@ -1,4 +1,5 @@
 // רכיבי משחק משותפים: שעון שרת, טבעת טיימר, טווחים וצורות הימור.
+import { avatarMini } from "./ui.js?v=m8";
 
 let offset = 0; // הפרש בין שעון השרת לשעון המכשיר
 export function syncClock(serverNowIso) {
@@ -127,6 +128,7 @@ export function leaderboard(top, { big = false } = {}) {
     const from = p.prev_rank && was !== -1 ? `${(was - i) * 115}%` : p.prev_rank ? "160%" : "40%";
     const row = h("li", { class: "lb-row", style: `--from:${from};--o:${p.prev_rank && was !== -1 ? 1 : 0};--d:${0.25 + i * 0.08}s` },
       h("span", { class: `lb-rank c${i % 4} ltr` }, String(p.rank)),
+      avatarMini(p.nickname, p.av),
       h("span", { class: "lb-name" }, p.nickname),
       moveBadge(p.rank, p.prev_rank),
       h("b", { class: "lb-score ltr" }, fmt(p.score)));

@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m7b";
-import { listenToGame, startPolling } from "./realtime.js?v=m7b";
-import { avatar, bump, codeFromUrl } from "./ui.js?v=m7b";
-import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m7b";
+import { callApi } from "./api.js?v=m8";
+import { listenToGame, startPolling } from "./realtime.js?v=m8";
+import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m8";
+import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m8";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -76,6 +76,7 @@ async function render() {
     const hero = h("div", { class: "champ" },
       h("div", { class: "trophy", "aria-hidden": "true" }, TROPHY()),
       h("p", { class: "champ-title" }, champs.length > 1 ? "אלופי הערב!" : "אלוף הערב!"),
+      h("div", { style: "display:flex;gap:14px;justify-content:center" }, champs.slice(0, 3).map((p) => avatarTile(p.nickname, p.av, { size: 120 }))),
       h("p", { class: "champ-name" }, names),
       h("p", { class: "champ-score" }, h("span", { class: "ltr" }, fmt(champs[0].score)), " נקודות"));
     const rest = h("div", { class: "hidden", style: "width:100%;max-width:820px;margin:0 auto" }, leaderboard(top, { big: false }));
@@ -150,13 +151,16 @@ async function render() {
         know
           ? h("div", { class: "truth-answer" }, q.options[s.correct_option], " ✓")
           : h("div", { class: `chip c${s.correct_range} truth-range` }, shape(s.correct_range), h("span", { class: "ltr" }, rangeLabel(cr)), " ✓"));
-      const num = h("span", { class: "truth ltr", style: "font-size:clamp(90px,15vw,170px)" }, "0");
+      const num = h("span", { class: "truth ltr", style: "font-size:clamp(80px,min(15vw,19vh),170px)" }, "0");
       const count = h("div", { class: "hidden", style: "display:grid;gap:4px;justify-items:center" },
         h("p", { style: "font:700 clamp(22px,2.6vw,32px) Rubik" }, know ? "כמה באמת ענו נכון?" : 'כמה באמת ענו "כן"?'),
         num,
         know ? h("div", { class: `chip c${s.correct_range}`, style: "font-size:clamp(18px,2vw,26px);padding:8px 20px" }, shape(s.correct_range), "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(cr))) : "");
-      const winners = h("p", { class: "hidden", style: "font:800 clamp(24px,3vw,38px) Rubik" },
-        h("span", { class: "ltr", style: "color:var(--teal)" }, String(s.winners)), s.winners === 1 ? " שחקן צדק!" : " שחקנים צדקו!");
+      // "מי צדק?": המספר, ומתחתיו הדמויות של מי שצדק.
+      const winners = h("div", { class: "hidden" },
+        h("p", { style: "font:800 clamp(24px,3vw,38px) Rubik" },
+          h("span", { class: "ltr", style: "color:var(--teal)" }, String(s.winners)), s.winners === 1 ? " שחקן צדק!" : " שחקנים צדקו!"),
+        (s.winners_list || []).length ? winnersRow(s.winners_list, s.winners) : "");
       box.append(h("p", { style: "text-align:center;font:500 clamp(18px,2vw,24px) Heebo;color:var(--lav)" }, q.text),
         h("div", { style: "text-align:center;display:grid;gap:clamp(14px,3vh,30px);justify-items:center" }, answer, count, winners));
       await wait(700);
@@ -209,7 +213,7 @@ async function init() {
   $("code").textContent = r.game.code;
   $("count").textContent = r.count;
   counts.count = r.count;
-  r.players.forEach((n) => $("avs").appendChild(avatar(n)));
+  renderLobby($("avs"), r.players, { pop: false, full: true });
   renderQr(new URL(`index.html?code=${r.game.code}`, location.href).href);
 
   if (r.game.status === "lobby") $("lobby").classList.remove("hidden");
@@ -218,7 +222,14 @@ async function init() {
   startPolling(async () => {
     if (state?.status === "ended") return;
     const p = await callApi("public_state", { code });
-    if (!p.ok || p.game.status === "lobby") return;
+    if (!p.ok) return;
+    if (p.game.status === "lobby") {
+      // גיבוי ל-Realtime: מצטרפים חדשים והחלפות דמות.
+      counts.count = p.count;
+      if ($("count").textContent !== String(p.count)) bump($("count"), p.count);
+      renderLobby($("avs"), p.players, { full: true });
+      return;
+    }
     const s = p.state;
     counts.count = p.count;
     if (state && s.status === state.status && s.phase === state.phase && s.index === state.index && s.paused === state.paused && s.phase_ends_at === state.phase_ends_at) return;
@@ -229,8 +240,9 @@ async function init() {
     if (event === "player_joined") {
       counts.count = payload.count;
       bump($("count"), payload.count);
-      $("avs").appendChild(avatar(payload.nickname, { pop: true }));
+      renderLobby($("avs"), [{ nickname: payload.nickname, av: payload.av ?? null }]);
     }
+    if (event === "player_avatar") renderLobby($("avs"), [{ nickname: payload.nickname, av: payload.av }]);
     if (event === "game_started") { counts.count = payload.count; $("lobby").classList.add("hidden"); }
     if (event === "state") setState(payload);
     if (event === "counts") {

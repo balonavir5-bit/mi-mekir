@@ -249,3 +249,35 @@ dialog#qdialog .card{border:3px solid var(--sun)}
 .bubble:nth-child(3){animation-delay:.2s}
 .ai-results{margin:0;padding-inline-start:22px;display:grid;gap:6px;font-size:15px}
 .ai-results .pass{color:var(--teal)}.ai-results .fail{color:var(--err)}
+
+/* ---------- דמויות שחקנים ---------- */
+.av.pic{overflow:hidden;padding:0}
+.av.pic svg{display:block;width:100%;height:100%}
+.av.ok::after{content:"✓";position:absolute;bottom:-4px;inset-inline-end:-4px;width:22px;height:22px;border-radius:50%;
+  background:var(--teal);color:var(--night);border:2px solid var(--night);font:900 12px/18px "Rubik";text-align:center}
+.av.ok{position:relative;overflow:visible}
+.av.ok svg{border-radius:50%}
+.av.more{background:var(--deep);color:var(--cream);font-size:16px}
+.av.mini{width:36px;height:36px;border-width:2px;margin:0;box-shadow:none;font-size:15px;flex:none}
+.wins{justify-content:center;margin-top:10px}
+.wins .av{width:clamp(48px,7vh,64px);height:clamp(48px,7vh,64px);margin-inline-start:6px}
+.wins .av:first-child{margin-inline-start:0}
+.avt{position:relative;aspect-ratio:1;width:66px;border-radius:18px;overflow:hidden;border:3px solid var(--night);
+  box-shadow:0 4px 0 #120830;display:grid;place-items:center;flex:none}
+.avt svg{display:block;width:100%;height:100%}
+.avt svg .hd{transform-origin:32px 44px;transition:transform .3s var(--spring)}
+.avt:hover svg .hd{transform:rotate(-8deg)}
+.avt.txt{font:900 26px "Rubik";color:var(--night)}
+.lp-list{display:flex;flex-wrap:wrap;gap:12px;align-content:flex-start}
+.lp{width:78px;text-align:center;font:600 13px/1.25 "Heebo"}
+.lp .avt{margin:0 auto 6px}
+.lp.pop{animation:avpop .55s var(--spring) both}
+.lp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-row{grid-template-columns:auto auto 1fr auto auto}
+.lb.big .av.mini{width:58px;height:58px;border-width:3px}
+/* מסך ההמתנה בטלפון */
+.mychar{display:grid;justify-items:center;gap:10px;margin:6px 0 4px}
+.mychar .avt{width:132px;border-radius:30px;border-width:4px;box-shadow:0 6px 0 rgba(0,0,0,.3)}
+.mychar .avt.spin{animation:avspin .6s var(--spring)}
+@keyframes avspin{0%{transform:scale(.4) rotate(-200deg)}100%{transform:none}}
+.btn.small{font-size:16px;padding:8px 16px;min-height:40px}

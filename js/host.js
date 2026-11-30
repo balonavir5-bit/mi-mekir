@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m7b";
-import { listenToGame, startPolling } from "./realtime.js?v=m7b";
-import { avatar, bump, errorText } from "./ui.js?v=m7b";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m7b";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m7b";
-import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m7b";
+import { callApi } from "./api.js?v=m8";
+import { listenToGame, startPolling } from "./realtime.js?v=m8";
+import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m8";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m8";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m8";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m8";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -156,7 +156,7 @@ async function loadAnswersNow() {
     : state.status === "ended" ? "הדירוג הסופי." : "התשובות מתעדכנות בזמן אמת. רק אתם רואים את הטבלה הזו.";
   $("rankBody").replaceChildren(...r.rows.map((row) => h("tr", {},
     h("td", { class: "num" }, String(row.rank ?? "–")),
-    h("td", {}, h("span", { style: "display:inline-flex;gap:8px;align-items:center" }, row.nickname, moveBadge(row.rank, row.prev_rank))),
+    h("td", {}, h("span", { style: "display:inline-flex;gap:8px;align-items:center" }, avatarMini(row.nickname, row.av), row.nickname, moveBadge(row.rank, row.prev_rank))),
     h("td", {}, ansCell(row)),
     h("td", {}, betCell(row)),
     h("td", {}, resCell(row)),
@@ -294,16 +294,18 @@ export async function openGame(gameCode, { quiet = false } = {}) {
   $("liveTag").textContent = `${r.game.name} · ${code}`;
   $("openScreen").href = `screen.html?code=${code}`;
   $("count").textContent = r.count;
-  $("avs").replaceChildren(...r.players.map((n) => avatar(n)));
+  $("avs").replaceChildren();
+  renderLobby($("avs"), r.players, { pop: false, full: true });
   $("phase").textContent = "Lobby";
 
   stopListen = listenToGame(code, (event, payload) => {
     if (event === "player_joined") {
       counts.count = payload.count;
       bump($("count"), payload.count);
-      $("avs").appendChild(avatar(payload.nickname, { pop: true }));
+      renderLobby($("avs"), [{ nickname: payload.nickname, av: payload.av ?? null }]);
       showStats();
     }
+    if (event === "player_avatar") renderLobby($("avs"), [{ nickname: payload.nickname, av: payload.av }]);
     if (event === "game_started") counts.count = payload.count;
     if (event === "state") setState(payload);
     if (event === "counts") {
@@ -320,7 +322,7 @@ export async function openGame(gameCode, { quiet = false } = {}) {
     const p = await callApi("public_state", { code });
     if (!p.ok) return;
     counts.count = p.count;
-    if (p.game.status === "lobby") { $("count").textContent = p.count; return; }
+    if (p.game.status === "lobby") { $("count").textContent = p.count; renderLobby($("avs"), p.players, { full: true }); return; }
     const s = p.state;
     if (state && s.status === state.status && s.phase === state.phase && s.index === state.index && s.paused === state.paused && s.phase_ends_at === state.phase_ends_at) {
       counts.answered = s.answered ?? counts.answered; counts.bet_count = s.bet_count ?? counts.bet_count; showStats(); return;
