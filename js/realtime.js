@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=m5e";
+import { CONFIG } from "./config.js?v=m6";
 
 // חיבור ל-Supabase Realtime עם המפתח הציבורי. האזנה בלבד.
 // הלקוח נוצר רק כשצריך, כך שתקלה בטעינת הספרייה לא מפילה את שאר הדף.

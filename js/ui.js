@@ -58,6 +58,7 @@ const ERRORS = {
   game_questions_bad: "בחרו לפחות שאלה אחת מהמאגר.",
   game_not_draft: "אפשר לערוך רק משחק שמור בספרייה.",
   game_active: "המשחק פתוח עכשיו. אפשר למחוק אותו רק אחרי שהוא מסתיים.",
+  demo_count_bad: "בין 5 ל-10 שחקנים וירטואליים.",
 };
 
 export function errorText(code) {

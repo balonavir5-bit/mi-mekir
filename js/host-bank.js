@@ -1,5 +1,5 @@
-import { errorText } from "./ui.js?v=m5e";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m5e";
+import { errorText, avatar } from "./ui.js?v=m6";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m6";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -393,4 +393,46 @@ export async function showGames() {
   await loadQuestions();
   await loadGames();
   if (!$("gform").classList.contains("hidden")) renderGameQs();
+}
+
+// ---------- Demo ----------
+
+const DEMO_NAMES = ["דני", "מיכל", "יוסי", "רותם", "אבי", "שני", "עומר", "תמר", "גיל", "נועם"];
+
+function demoAvatars() {
+  const n = Number($("demoCount").value);
+  $("demoCountVal").textContent = n;
+  $("demoAvs").replaceChildren(...DEMO_NAMES.slice(0, n).map((x) => avatar(x + " 🤖")));
+}
+
+export function initDemo(hostApi, onOpen) {
+  $("demoCount").addEventListener("input", demoAvatars);
+  $("runDemo").addEventListener("click", async () => {
+    $("derr").textContent = "";
+    $("runDemo").disabled = true;
+    const r = await hostApi("host_demo", { source: $("demoSource").value, count: Number($("demoCount").value) });
+    $("runDemo").disabled = false;
+    if (!r.ok) { $("derr").textContent = "✕ " + errorText(r.error); return; }
+    onOpen(r.code);
+  });
+  $("seedBtn").addEventListener("click", async () => {
+    $("seedBtn").disabled = true;
+    const r = await hostApi("host_seed_samples");
+    $("seedBtn").disabled = false;
+    $("seedOk").textContent = r.ok ? (r.added ? `✓ נוספו ${r.added} שאלות למאגר` : "✓ כל שאלות הדוגמה כבר במאגר") : "✕ " + errorText(r.error);
+    if (r.ok) showDemo();
+  });
+  demoAvatars();
+}
+
+export async function showDemo() {
+  await loadQuestions();
+  const r = await api("host_games");
+  const lib = r.ok ? r.games.filter((g) => g.status === "draft") : [];
+  const sel = $("demoSource");
+  const keep = sel.value;
+  sel.replaceChildren(
+    h("option", { value: "bank" }, `השאלות האחרונות במאגר (${Math.min(15, questions.length)} שאלות)`),
+    ...lib.map((g) => h("option", { value: g.code }, `${g.name} (${g.total} שאלות)`)));
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
 }

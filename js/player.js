@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m5e";
-import { listenToGame, startPolling } from "./realtime.js?v=m5e";
-import { bump, errorText, codeFromUrl } from "./ui.js?v=m5e";
-import { h, shape, rangeLabel, betPrompt, timerRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m5e";
+import { callApi } from "./api.js?v=m6";
+import { listenToGame, startPolling } from "./realtime.js?v=m6";
+import { bump, errorText, codeFromUrl } from "./ui.js?v=m6";
+import { h, shape, rangeLabel, betPrompt, timerRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m6";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -53,11 +53,51 @@ function setBg(kind) {
   if (kind) document.body.classList.add("ph-" + kind);
 }
 
+// ---------- ניתוק וחיבור מחדש ----------
+
+let pending = null; // בחירה שנשלחה בלי חיבור: { field, option, index }
+
+function setNet(ok) {
+  $("netBanner").classList.toggle("hidden", ok);
+}
+
+// שולחים שוב בחירה שלא הגיעה לשרת. אם היא כבר הגיעה, השרת עונה "already" ולא סופר פעמיים.
+async function retryPending() {
+  if (!pending || !state) return;
+  const phase = pending.field === "answer" ? "answering" : "betting";
+  if (state.index !== pending.index || state.phase !== phase) {
+    if (state.index === pending.index) {
+      // השלב נסגר בזמן הניתוק. בודקים בשרת אם הבחירה בכל זאת נקלטה.
+      const r = await callApi("rejoin", { code, token });
+      if (r.ok) { mine[pending.field] = r.mine[pending.field] ?? "late"; pending = null; render(); }
+    } else pending = null;
+    return;
+  }
+  const r = await callApi(pending.field === "answer" ? "submit_answer" : "submit_bet", { code, token, option: pending.option });
+  if (r.error === "network") return;
+  setNet(true);
+  if (!r.ok && (r.error === "time_up" || r.error === "phase_closed")) {
+    // ייתכן שהבחירה המקורית כן הגיעה לפני הניתוק. השרת יודע.
+    const me = await callApi("rejoin", { code, token });
+    mine[pending.field] = me.ok && me.mine[pending.field] !== null ? me.mine[pending.field] : "late";
+  }
+  pending = null;
+  render();
+}
+
 async function choose(field, option, btn) {
   if (mine[field] !== null) return;
   mine[field] = option;
   btn.classList.add("sel");
   const r = await callApi(field === "answer" ? "submit_answer" : "submit_bet", { code, token, option });
+  if (r.error === "network") {
+    // אין חיבור: הבחירה נשמרת בטלפון ונשלחת שוב ברגע שהחיבור חוזר.
+    pending = { field, option, index: state.index };
+    setNet(false);
+    render();
+    return;
+  }
+  setNet(true);
   if (!r.ok) {
     mine[field] = null;
     btn.classList.remove("sel");
@@ -237,6 +277,9 @@ const sameStep = (a, b) => a && b && a.status === b.status && a.phase === b.phas
 async function poll() {
   if (document.hidden || !token || state?.status === "ended") return;
   const r = await callApi("rejoin", { code, token });
+  setNet(r.error !== "network");
+  if (r.ok && r.score !== undefined && r.score !== myScore && !result) myScore = r.score;
+  if (pending) await retryPending();
   if (!r.ok || sameStep(r.state, state)) return;
   if (r.state.status === "lobby") return;
   if (r.state.index !== mine.index) mine = { index: r.state.index, answer: null, bet: null };
@@ -254,6 +297,8 @@ function listen() {
     if (event === "state") applyState(payload);
   });
   startPolling(poll, 2000, 6000);
+  addEventListener("online", poll);
+  addEventListener("offline", () => setNet(false));
   document.addEventListener("visibilitychange", poll);
 }
 
@@ -261,6 +306,13 @@ async function tryRejoin() {
   token = localStorage.getItem(tokenKey(code));
   if (!token) return false;
   const r = await callApi("rejoin", { code, token });
+  if (r.error === "network") {
+    // נפתח בלי חיבור: מחכים ומנסים שוב, בלי לאבד את הכינוי.
+    setNet(false);
+    await new Promise((res) => setTimeout(res, 2000));
+    return tryRejoin();
+  }
+  setNet(true);
   if (!r.ok) {
     if (r.error === "player_not_found" || r.error === "game_not_found") localStorage.removeItem(tokenKey(code));
     return false;

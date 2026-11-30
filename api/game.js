@@ -77,7 +77,7 @@ function cleanNickname(n) {
   return s;
 }
 
-const GAME_FIELDS = "id,name,code,status,question_ids,current_index,phase,phase_started_at,phase_ends_at,player_count_at_start,current_round";
+const GAME_FIELDS = "id,name,code,status,question_ids,current_index,phase,phase_started_at,phase_ends_at,player_count_at_start,current_round,settings";
 
 async function getGame(code) {
   const c = cleanCode(code);
@@ -158,6 +158,7 @@ function publicView(game, q, extra = {}) {
     duration: game.phase_ends_at && game.phase_started_at
       ? Math.round((Date.parse(game.phase_ends_at) - Date.parse(game.phase_started_at)) / 1000) : null,
     server_now: nowIso(),
+    demo: !!game.settings?.demo,
     ...extra,
   };
   if (game.status === "live" && q && p >= phaseAt("answering")) {
@@ -326,6 +327,51 @@ async function insertGame(name, ids, status) {
   }
   throw new ApiError("code_generation_failed", 500);
 }
+
+// ---------- מצב Demo ----------
+
+const VIRTUAL_NAMES = ["דני", "מיכל", "יוסי", "רותם", "אבי", "שני", "עומר", "תמר", "גיל", "נועם"];
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+
+// ממלא תשובה או הימור אקראיים לשחקנים הווירטואליים שעוד לא בחרו. הימור: 40% מכוונים לטווח הנכון.
+async function fillVirtual(game, q, field) {
+  if (!q) return;
+  const k = qKey(game.current_index);
+  const all = await listPlayers(game.id, SCORE_FIELDS + ",is_virtual");
+  const virt = all.filter((p) => p.is_virtual && (p.rounds?.[k]?.[field] === undefined || p.rounds?.[k]?.[field] === null));
+  if (!virt.length) return;
+  const durMs = (field === "answer" ? q.answer_seconds : q.bet_seconds) * 1000;
+  let correctRange = -1;
+  if (field === "bet") {
+    const truth = all.filter((p) => { const a = p.rounds?.[k]?.answer; return a !== undefined && a !== null && isCorrectAnswer(q, a); }).length;
+    correctRange = (game.current_round?.ranges || []).findIndex((r) => inRange(truth, r));
+  }
+  const rows = virt.map((p) => {
+    let opt;
+    if (field === "answer") {
+      opt = q.type === "knowledge" ? (Math.random() < 0.55 ? q.correct_option : rnd(0, q.options.length - 1)) : rnd(0, 1);
+    } else {
+      opt = correctRange >= 0 && Math.random() < 0.4 ? correctRange : rnd(0, 3);
+    }
+    const ms = rnd(800, Math.max(1000, durMs - 1000));
+    const entry = { ...(p.rounds?.[k] || {}), [field]: opt, [`${field}_at`]: nowIso(), [`${field}_ms`]: ms };
+    return { id: p.id, game_id: p.game_id, nickname: p.nickname, token_hash: p.token_hash, rounds: { ...(p.rounds || {}), [k]: entry } };
+  });
+  await db("POST", "players?on_conflict=id", rows, "resolution=merge-duplicates,return=minimal");
+}
+
+const SAMPLE_QUESTIONS = [
+  { text: "מי כאן ישן פעם לילה שלם על ערסל?", type: "yes_no" },
+  { text: "מי כאן אכל פעם פיצה עם אננס?", type: "yes_no" },
+  { text: "מי כאן נולד מחוץ לישראל?", type: "yes_no" },
+  { text: "מי כאן יודע לשרוק עם שתי אצבעות?", type: "yes_no" },
+  { text: "מי כאן שכח פעם יום הולדת של מישהו קרוב?", type: "yes_no" },
+  { text: "מי כאן עלה פעם על במה מול קהל?", type: "yes_no" },
+  { text: "מי כאן מעדיף חורף על פני קיץ?", type: "yes_no" },
+  { text: "מה עיר הבירה של אוסטרליה?", type: "knowledge", options: ["סידני", "מלבורן", "קנברה", "פרת'"], correct_option: 2 },
+  { text: "כמה רגליים יש לעכביש?", type: "knowledge", options: ["6", "8", "10", "12"], correct_option: 1 },
+  { text: "איזה כוכב לכת הכי קרוב לשמש?", type: "knowledge", options: ["נוגה", "מאדים", "כוכב חמה", "צדק"], correct_option: 2 },
+];
 
 // ---------- פעולות ----------
 
@@ -512,6 +558,39 @@ const actions = {
     return { ok: true, state: publicView(next, nq) };
   },
 
+  // מוסיף למאגר את שאלות הדוגמה שעוד לא קיימות בו (לפי הטקסט). בטוח ללחוץ שוב.
+  async host_seed_samples() {
+    const { data } = await db("GET", "questions?select=text");
+    const have = new Set((data || []).map((q) => q.text));
+    const add = SAMPLE_QUESTIONS.filter((q) => !have.has(q.text)).map((q) => validateQuestion(q));
+    if (add.length) await db("POST", "questions", add, "return=minimal");
+    return { ok: true, added: add.length };
+  },
+
+  // Demo: הפעלה חדשה במצב Lobby, עם 5 עד 10 שחקנים וירטואליים. טלפונים אמיתיים יכולים להצטרף לצידם.
+  // source = קוד של משחק מהספרייה, או "bank" לעד 15 השאלות האחרונות במאגר.
+  async host_demo({ source, count }) {
+    const n = clampInt(count ?? 8, 5, 10, "demo_count_bad");
+    let name = "Demo", ids;
+    if (source && source !== "bank") {
+      const g = await getGame(source);
+      name = `Demo · ${g.name}`;
+      ids = (g.question_ids || []).map(String);
+    } else {
+      const { data } = await db("GET", "questions?select=id&order=created_at.desc&limit=15");
+      ids = (data || []).map((q) => q.id).reverse();
+    }
+    if (!ids.length) throw new ApiError("game_questions_bad");
+    const made = await insertGame(cleanText(name, 60), ids, "lobby");
+    const game = await getGame(made.code);
+    await db("PATCH", `games?id=eq.${game.id}`, { settings: { ...(game.settings || {}), demo: true } });
+    const rows = VIRTUAL_NAMES.slice(0, n).map((nick) => ({
+      game_id: game.id, nickname: nick + " 🤖", token_hash: sha256(randomBytes(16).toString("hex")), is_virtual: true,
+    }));
+    await db("POST", "players", rows, "return=minimal");
+    return { ok: true, code: made.code, name: made.name };
+  },
+
   // סיום המשחק בכל רגע. הניקוד עד עכשיו נשמר, והדירוג הסופי מוצג.
   async host_end({ code }) {
     const game = await getGame(code);
@@ -536,6 +615,8 @@ const actions = {
     if (game.status !== "live" || !to) return { ok: true, locked: false };
     const ends = Date.parse(game.phase_ends_at || 0);
     if (!force && Date.now() < ends - 300) return { ok: true, locked: false, too_early: true };
+    // במשחק Demo: השחקנים הווירטואליים "עונים" רגע לפני הנעילה.
+    if (game.settings?.demo) await fillVirtual(game, await getQuestion(game), game.phase === "answering" ? "answer" : "bet");
     const next = await transition(game, game.phase, { phase: to, phase_ends_at: new Date(Math.min(Date.now(), ends)).toISOString() });
     if (next) await announce(next, await getQuestion(next));
     return { ok: true, locked: !!next };

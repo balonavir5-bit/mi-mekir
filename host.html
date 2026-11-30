@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m5e">
+<link rel="stylesheet" href="css/base.css?v=m6">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -34,6 +34,7 @@
       <button class="tab" data-tab="live" role="tab">משחק חי</button>
       <button class="tab" data-tab="bank" role="tab">מאגר שאלות</button>
       <button class="tab" data-tab="games" role="tab">משחקים</button>
+      <button class="tab" data-tab="demo" role="tab">Demo</button>
     </nav>
     <span class="muted" id="liveTag" style="font:700 15px Rubik"></span>
     <button class="btn ghost sm" id="logout">יציאה</button>
@@ -210,11 +211,49 @@
         <p class="errt" id="lerr" role="alert"></p>
       </section>
     </section>
+    <!-- Demo -->
+    <section id="tab-demo" class="panel hidden" style="display:grid;gap:18px">
+      <section class="card" style="display:grid;gap:16px">
+        <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+          <div class="tile" style="background:var(--orange);margin:0" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/></g><g fill="currentColor"><circle cx="8.5" cy="8.5" r="1.6"/><circle cx="15.5" cy="15.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="15.5" cy="8.5" r="1.6"/><circle cx="8.5" cy="15.5" r="1.6"/></g></svg>
+          </div>
+          <div style="flex:1;min-width:240px">
+            <h2 style="font-size:26px">מצב Demo</h2>
+            <p class="muted">משחק בדיקה עם שחקנים וירטואליים שעונים ומהמרים לבד. אפשר להצטרף לצידם גם מטלפונים אמיתיים, ולנסות ניתוק באמצע. כך בודקים את כל הערב לפני האירוע.</p>
+          </div>
+        </div>
+        <div class="row3" style="grid-template-columns:2fr 1fr">
+          <div>
+            <label class="lbl" for="demoSource">השאלות למשחק</label>
+            <select class="field" id="demoSource"></select>
+          </div>
+          <div>
+            <label class="lbl" for="demoCount">שחקנים וירטואליים: <b class="ltr" id="demoCountVal">8</b></label>
+            <input id="demoCount" type="range" min="5" max="10" value="8" style="width:100%;accent-color:var(--orange)">
+          </div>
+        </div>
+        <div class="avs" id="demoAvs" style="justify-content:flex-start"></div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+          <button class="btn" id="runDemo" type="button">▶ הפעל Demo</button>
+          <span class="muted">המשחק נפתח ב"משחק חי". מנהלים אותו כרגיל, והשחקנים הווירטואליים עונים בכל נעילה.</span>
+        </div>
+        <p class="errt" id="derr" role="alert"></p>
+      </section>
+      <section class="card" style="display:grid;gap:10px">
+        <h2 style="font-size:20px">שאלות דוגמה</h2>
+        <p class="muted">מוסיף למאגר 10 שאלות מוכנות (7 כן/לא ו-3 שאלות ידע). שאלה שכבר קיימת לא תתווסף פעמיים.</p>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <button class="btn ghost sm" id="seedBtn" type="button">+ הוסף 10 שאלות דוגמה</button>
+          <span class="okt" id="seedOk" role="status"></span>
+        </div>
+      </section>
+    </section>
   </main>
 </div>
 
 <dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
 
-<script type="module" src="js/host.js?v=m5e"></script>
+<script type="module" src="js/host.js?v=m6"></script>
 </body>
 </html>

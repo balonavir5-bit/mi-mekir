@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m5e";
-import { listenToGame, startPolling } from "./realtime.js?v=m5e";
-import { avatar, bump, errorText } from "./ui.js?v=m5e";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5e";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5e";
-import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5e";
+import { callApi } from "./api.js?v=m6";
+import { listenToGame, startPolling } from "./realtime.js?v=m6";
+import { avatar, bump, errorText } from "./ui.js?v=m6";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m6";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m6";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m6";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -37,6 +37,7 @@ export function go(tab) {
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("hidden", p.id !== "tab-" + tab));
   if (tab === "bank") showBank();
   if (tab === "games") showGames();
+  if (tab === "demo") showDemo();
 }
 
 document.querySelectorAll(".tab,[data-goto]").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab || b.dataset.goto)));
@@ -182,7 +183,7 @@ function renderDist(r) {
 function render() {
   const s = state;
   $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : s.status === "lobby" ? "Lobby" : PHASE_NAME[s.phase] || "";
-  $("liveTag").textContent = `${$("gname").textContent} · ${code}`;
+  $("liveTag").textContent = `${$("gname").textContent} · ${code}${s.demo ? " · Demo" : ""}`;
   if (s.status === "lobby") return;
   $("start").classList.add("hidden");
   $("lobbyInfo").classList.add("hidden");
@@ -343,6 +344,7 @@ $("lockBtn").addEventListener("click", async () => {
 
 initBank(hostApi);
 initGames(hostApi, async (gameCode) => { if (await openGame(gameCode)) go("live"); });
+initDemo(hostApi, async (gameCode) => { if (await openGame(gameCode)) go("live"); });
 
 (async () => {
   if (await accessToken()) showApp();
