@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m5d";
-import { listenToGame, startPolling } from "./realtime.js?v=m5d";
-import { avatar, bump, errorText } from "./ui.js?v=m5d";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5d";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5d";
-import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5d";
+import { callApi } from "./api.js?v=m5e";
+import { listenToGame, startPolling } from "./realtime.js?v=m5e";
+import { avatar, bump, errorText } from "./ui.js?v=m5e";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5e";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5e";
+import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5e";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -199,6 +199,7 @@ function render() {
     $("nextBtn").classList.add("hidden");
     $("lockBtn").classList.add("hidden");
     $("skipBtn").classList.add("hidden");
+    $("endBtn").classList.add("hidden");
     $("dist").classList.add("hidden");
     return;
   }
@@ -207,6 +208,7 @@ function render() {
   $("qtext").textContent = s.question ? s.question.text : (answers?.index === s.index && answers.question ? answers.question.text + " (עוד לא מוצגת לקהל)" : "השאלה תוצג לקהל כשתלחצו על הכפתור.");
   const live = s.phase === "answering" || s.phase === "betting";
   const lastQ = s.index + 1 >= s.total;
+  $("endBtn").classList.remove("hidden");
   $("skipBtn").classList.toggle("hidden", s.phase !== "reveal_truth");
   $("skipBtn").textContent = lastQ ? "סיים משחק בלי מובילים ←" : "דלג לשאלה הבאה ←";
   $("lockBtn").classList.toggle("hidden", !live);
@@ -308,6 +310,20 @@ $("nextBtn").addEventListener("click", async () => {
   const r = await hostApi("host_phase", { code, to: $("nextBtn").dataset.to });
   if (r.ok) setState(r.state);
   else { $("nextBtn").disabled = false; alertErr(r.error); }
+});
+
+// סיום המשחק בכל שלב, בשתי לחיצות לאישור.
+$("endBtn").addEventListener("click", async () => {
+  const b = $("endBtn");
+  if (b.dataset.armed !== "1") {
+    b.dataset.armed = "1"; b.textContent = "בטוח? לחצו שוב לסיום";
+    setTimeout(() => { b.dataset.armed = ""; b.textContent = "■ סיים משחק"; }, 4000);
+    return;
+  }
+  b.dataset.armed = ""; b.disabled = true;
+  const r = await hostApi("host_end", { code });
+  b.disabled = false; b.textContent = "■ סיים משחק";
+  if (r.ok) setState(r.state); else alertErr(r.error);
 });
 
 $("skipBtn").addEventListener("click", async () => {

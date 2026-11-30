@@ -512,6 +512,21 @@ const actions = {
     return { ok: true, state: publicView(next, nq) };
   },
 
+  // סיום המשחק בכל רגע. הניקוד עד עכשיו נשמר, והדירוג הסופי מוצג.
+  async host_end({ code }) {
+    const game = await getGame(code);
+    if (game.status === "ended") return { ok: true, state: publicView(game, null) };
+    if (game.status !== "live" && game.status !== "lobby") throw new ApiError("game_not_live", 409);
+    const players = await listPlayers(game.id, "id,nickname,total_score,correct_count,total_bet_ms,rank,prev_rank");
+    const ranked = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
+    const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, score: p.total_score, rank: p.rank, prev_rank: p.prev_rank ?? null }));
+    const { data } = await db("PATCH", `games?id=eq.${game.id}&status=in.(lobby,live)`,
+      { status: "ended", ended_at: nowIso(), phase_ends_at: null, current_round: { ...(game.current_round || {}), top, of: ranked.length } }, "return=representation");
+    const next = data?.[0] ? { ...game, ...data[0] } : await getGame(code);
+    await announce(next, null);
+    return { ok: true, state: publicView(next, null) };
+  },
+
   // נעילת שלב בסוף הזמן. נקרא מהקונסולה ומגיבוי במסך הקהל. Idempotent.
   // force = נעילה מוקדמת בלחיצת המנחה, ודורשת כניסה.
   async host_lock({ code, force }) {

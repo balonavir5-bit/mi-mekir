@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m5d";
-import { listenToGame, startPolling } from "./realtime.js?v=m5d";
-import { avatar, bump, codeFromUrl } from "./ui.js?v=m5d";
-import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock, leaderboard } from "./game-ui.js?v=m5d";
+import { callApi } from "./api.js?v=m5e";
+import { listenToGame, startPolling } from "./realtime.js?v=m5e";
+import { avatar, bump, codeFromUrl } from "./ui.js?v=m5e";
+import { h, shape, rangeLabel, betPrompt, timerRing, countUp, wait, syncClock, leaderboard } from "./game-ui.js?v=m5e";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -115,16 +115,29 @@ async function render() {
     const truth = p === "reveal_truth";
     setBg(truth ? "truth" : "quiet");
     if (truth) {
-      const num = h("div", { class: "truth ltr" }, "0");
-      const chip = h("div", { class: `chip c${s.correct_range} hidden`, style: "font-size:clamp(20px,2.4vw,30px);padding:10px 24px;justify-self:center" },
-        shape(s.correct_range), "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(s.ranges[s.correct_range])), " ✓");
-      const winners = h("p", { class: "muted hidden", style: "font-size:24px" }, h("span", { class: "ltr" }, String(s.winners)), " שחקנים צדקו!");
-      box.append(h("div", { style: "text-align:center;display:grid;gap:14px" },
-        h("p", { style: "font:700 clamp(24px,3vw,36px) Rubik" }, q.type === "knowledge" ? `כמה באמת ענו נכון? (${q.options[s.correct_option]})` : 'כמה באמת ענו "כן"?'),
-        num, chip, winners));
-      await wait(900); // שנייה של שקט לפני המספר
+      // סדר החשיפה: א. התשובה הנכונה בגדול. ב. כמה באמת ענו. ג. כמה שחקנים צדקו.
+      const know = q.type === "knowledge";
+      const cr = s.ranges[s.correct_range];
+      const answer = h("div", { class: "hidden", style: "display:grid;gap:10px;justify-items:center" },
+        h("p", { style: "font:800 clamp(22px,2.6vw,32px) Rubik;color:var(--sun)" }, "התשובה הנכונה"),
+        know
+          ? h("div", { class: "truth-answer" }, q.options[s.correct_option], " ✓")
+          : h("div", { class: `chip c${s.correct_range} truth-range` }, shape(s.correct_range), h("span", { class: "ltr" }, rangeLabel(cr)), " ✓"));
+      const num = h("span", { class: "truth ltr", style: "font-size:clamp(90px,15vw,170px)" }, "0");
+      const count = h("div", { class: "hidden", style: "display:grid;gap:4px;justify-items:center" },
+        h("p", { style: "font:700 clamp(22px,2.6vw,32px) Rubik" }, know ? "כמה באמת ענו נכון?" : 'כמה באמת ענו "כן"?'),
+        num,
+        know ? h("div", { class: `chip c${s.correct_range}`, style: "font-size:clamp(18px,2vw,26px);padding:8px 20px" }, shape(s.correct_range), "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(cr))) : "");
+      const winners = h("p", { class: "hidden", style: "font:800 clamp(24px,3vw,38px) Rubik" },
+        h("span", { class: "ltr", style: "color:var(--teal)" }, String(s.winners)), s.winners === 1 ? " שחקן צדק!" : " שחקנים צדקו!");
+      box.append(h("p", { style: "text-align:center;font:500 clamp(18px,2vw,24px) Heebo;color:var(--lav)" }, q.text),
+        h("div", { style: "text-align:center;display:grid;gap:clamp(14px,3vh,30px);justify-items:center" }, answer, count, winners));
+      await wait(700);
+      answer.classList.remove("hidden"); answer.classList.add("rise");
+      await wait(1100);
+      count.classList.remove("hidden"); count.classList.add("rise");
+      await wait(300);
       await countUp(num, s.truth);
-      chip.classList.remove("hidden"); chip.classList.add("rise");
       await wait(500);
       winners.classList.remove("hidden"); winners.classList.add("rise");
       return;
@@ -135,7 +148,12 @@ async function render() {
     const legend = h("div", { class: "legend" });
     s.ranges.forEach((r, i) => legend.append(h("span", {}, h("i", { class: `c${i}`, style: "background:none;display:inline-flex" }, shape(i)), h("span", { class: "ltr" }, rangeLabel(r)))));
     legend.querySelectorAll("i").forEach((el, i) => (el.style.color = ["var(--mag)", "var(--sun)", "var(--teal)", "var(--orange)"][i]));
-    box.append(h("h1", { style: "font-size:clamp(30px,4vw,52px);text-align:center" }, "גרף ההימורים"), bars, legend);
+    box.append(
+      h("div", { style: "text-align:center;display:grid;gap:8px" },
+        h("h1", { style: "font-size:clamp(30px,4vw,52px)" }, "גרף ההימורים"),
+        h("p", { style: "font:700 clamp(20px,2.4vw,30px) Rubik;color:var(--sun)" }, q.type === "knowledge" ? "כמה ענו נכון על השאלה:" : 'כמה ענו "כן" על השאלה:'),
+        h("p", { style: "font:500 clamp(20px,2.4vw,30px) Heebo" }, q.text)),
+      bars, legend);
   }
 }
 

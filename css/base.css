@@ -221,3 +221,8 @@ dialog#qdialog .card{border:3px solid var(--sun)}
 .dbar{height:22px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden}
 .dbar i{display:block;height:100%;border-radius:99px;transition:width .5s var(--spring)}
 .drow b{text-align:left;font:900 18px "Rubik"}
+
+.truth-answer{font:900 clamp(56px,9vw,120px)/1.05 "Rubik";color:var(--cream);text-shadow:0 6px 0 var(--mag)}
+.chip.truth-range{font-size:clamp(40px,6vw,80px);padding:12px 36px;gap:14px}
+.chip.truth-range svg{width:.8em;height:.8em}
+.btn.ghost.danger{border-color:var(--err);color:var(--err)}
