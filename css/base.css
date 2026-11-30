@@ -158,3 +158,47 @@ table.rank td.num{unicode-bidi:isolate}
 .res.ok{background:var(--teal);color:var(--night)}.res.no{background:rgba(255,107,107,.18);color:var(--err)}.res.none{color:var(--lav)}
 table.rank th{color:var(--lav);font-weight:500;font-size:14px}
 table.rank td.num{font:800 16px "Rubik"}
+
+/* ---------- Milestone 5: קונסולת המנחה ---------- */
+body.host{background:var(--deep)}
+.wrap.wide{max-width:1200px}
+.topbar{position:sticky;top:0;z-index:20;display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:12px 24px;
+  background:var(--night);border-bottom:3px solid var(--line)}
+.topbar #logout{margin-inline-start:auto}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{appearance:none;border:0;background:transparent;color:var(--lav);font:800 17px "Rubik";padding:8px 16px;border-radius:99px;cursor:pointer}
+.tab:hover{color:var(--cream)}
+.tab[aria-selected="true"]{background:var(--sun);color:var(--night)}
+.tab:focus-visible{outline:3px solid var(--cream);outline-offset:2px}
+.btn.sm{font-size:16px;min-height:40px;padding:8px 16px;border-radius:14px}
+.split{display:grid;grid-template-columns:minmax(280px,1fr) minmax(360px,1.25fr);gap:18px;align-items:start}
+@media (max-width:860px){.split{grid-template-columns:1fr}}
+.qlist,.glist{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:60vh;overflow:auto}
+.qlist li button,.glist li{width:100%;display:flex;gap:10px;align-items:center;text-align:right;background:var(--night);
+  color:var(--cream);border:3px solid transparent;border-radius:16px;padding:10px 14px;font:500 16px "Heebo";cursor:pointer}
+.glist li{cursor:default;justify-content:space-between;flex-wrap:wrap}
+.qlist li button:hover{border-color:var(--line)}
+.qlist li button[aria-current="true"]{border-color:var(--sun)}
+.qlist li button .qt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qtype{font:800 12px "Rubik";padding:3px 10px;border-radius:99px;flex:none}
+.qtype.yes_no{background:var(--teal);color:var(--night)}.qtype.knowledge{background:var(--sun);color:var(--night)}
+.pick li button[aria-pressed="true"]{border-color:var(--teal)}
+.ord{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;flex:none;font:900 15px "Rubik";
+  background:var(--line);color:var(--lav)}
+.pick li button[aria-pressed="true"] .ord{background:var(--teal);color:var(--night)}
+.seg{display:inline-flex;flex-wrap:wrap;gap:6px;background:var(--night);padding:5px;border-radius:16px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;padding:8px 14px;border-radius:12px;font:700 15px "Rubik";cursor:pointer;color:var(--lav)}
+.seg input:checked+span{background:var(--cream);color:var(--night)}
+.seg input:focus-visible+span{outline:3px solid var(--sun)}
+textarea.field{resize:vertical;font:500 18px "Heebo";min-height:70px}
+.optrow,.rrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}
+.optrow input[type=radio]{width:22px;height:22px;accent-color:var(--teal)}
+.rrow{grid-template-columns:auto auto 1fr}
+.rrow .field{width:90px}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media (max-width:560px){.row3{grid-template-columns:1fr}}
+.okt{color:var(--teal);font:700 15px "Rubik"}
+.stat.secret{border:3px solid var(--teal)}
+.badge-st{font:800 12px "Rubik";padding:3px 10px;border-radius:99px;background:var(--line);color:var(--cream)}
+.badge-st.live{background:var(--mag);color:var(--deep)}.badge-st.lobby{background:var(--sun);color:var(--night)}

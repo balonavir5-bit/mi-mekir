@@ -69,7 +69,7 @@ export function countUp(el, target, ms = 1200) {
   return new Promise((resolve) => {
     const start = performance.now();
     const step = (t) => {
-      const k = Math.min(1, (t - start) / ms);
+      const k = Math.max(0, Math.min(1, (t - start) / ms));
       el.textContent = Math.round(target * (1 - Math.pow(1 - k, 3)));
       if (k < 1) requestAnimationFrame(step);
       else { el.classList.add("landed"); resolve(); }

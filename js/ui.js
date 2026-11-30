@@ -41,6 +41,21 @@ const ERRORS = {
   bad_option: "הבחירה לא תקינה.",
   bad_transition: "המשחק כבר עבר לשלב אחר. רעננו את הדף.",
   game_not_live: "המשחק לא פעיל כרגע.",
+  auth_required: "צריך להיכנס מחדש.",
+  not_host: "המשתמש הזה אינו המנחה של המשחק.",
+  host_not_configured: "חסר HOST_USER_ID ב-Vercel. ראו את הוראות ההקמה.",
+  invalid_login: "אימייל או סיסמה שגויים.",
+  question_text_empty: "צריך לכתוב את השאלה.",
+  question_type_bad: "בחרו סוג שאלה.",
+  question_options_bad: "בשאלת ידע צריך 2 עד 4 אפשרויות.",
+  question_correct_bad: "סמנו את התשובה הנכונה.",
+  question_ranges_bad: "הטווחים צריכים לעלות ברצף, בלי רווחים ובלי חפיפה.",
+  question_seconds_bad: "זמן בין 5 ל-60 שניות.",
+  question_points_bad: "ניקוד בסיס בין 100 ל-5,000.",
+  question_in_use: "השאלה משמשת במשחק פתוח, ואי אפשר למחוק אותה עכשיו.",
+  question_not_found: "השאלה לא נמצאה. רעננו את הדף.",
+  game_name_empty: "תנו שם למשחק.",
+  game_questions_bad: "בחרו לפחות שאלה אחת מהמאגר.",
 };
 
 export function errorText(code) {

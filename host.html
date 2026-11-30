@@ -6,67 +6,173 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m4b">
+<link rel="stylesheet" href="css/base.css?v=m5">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
-<body style="background:var(--deep)">
-<main class="wrap" style="display:grid;gap:18px">
-  <h1 style="font-size:32px">קונסולת המנחה</h1>
-  <p class="muted">משחק בדיקה זמני עם 3 שאלות דוגמה. כניסה עם סיסמה ומאגר שאלות יגיעו ב-Milestone 5.</p>
+<body class="host">
 
-  <section class="card" id="create" style="display:grid;gap:12px">
-    <label class="lbl" for="name">שם המשחק</label>
-    <input class="field" id="name" value="משחק בדיקה" maxlength="60">
-    <div><button class="btn" id="new">צור משחק בדיקה</button></div>
-    <p class="errt" id="err" role="alert"></p>
-  </section>
-
-  <section class="card hidden" id="live" style="display:grid;gap:14px">
-    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
-      <h2 style="font-size:24px"><span id="gname"></span> · <span class="ltr" id="gcode"></span></h2>
-      <span class="tag" id="phase">Lobby</span>
-    </div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap">
-      <a class="btn ghost" id="openScreen" target="_blank" rel="noopener">פתח מסך קהל ↗</a>
-      <button class="btn teal" id="start">התחל משחק (סגור כניסה)</button>
-    </div>
-    <div id="lobbyInfo" style="display:grid;gap:10px">
-      <div style="display:flex;gap:14px;align-items:baseline"><b id="count" class="ltr" style="font:900 40px Rubik">0</b><span class="muted">שחקנים מחוברים</span></div>
-      <div class="avs" id="avs" style="justify-content:flex-start"></div>
-    </div>
-  </section>
-
-  <section class="card hidden" id="control" style="display:grid;gap:16px" aria-live="polite">
-    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
-      <h2 style="font-size:22px" id="qtitle"></h2>
-      <span class="ltr" id="clock" style="font:900 34px Rubik;color:var(--sun)"></span>
-    </div>
-    <p id="qtext" style="font-size:20px"></p>
-    <div class="stats">
-      <div class="stat"><b class="ltr" id="sPlayers">0</b><small>מחוברים</small></div>
-      <div class="stat"><b class="ltr" id="sAns">0</b><small>ענו</small></div>
-      <div class="stat"><b class="ltr" id="sBets">0</b><small>הימרו</small></div>
-      <div class="stat"><b class="ltr" id="sLeft">–</b><small>נשארו</small></div>
-    </div>
-    <p class="alert hidden" id="lowAlert">⚠ פחות ממחצית השחקנים ענו. אפשר לחכות, או לנעול ולהמשיך.</p>
-    <p id="reveal" class="muted"></p>
-    <div style="display:flex;gap:12px;flex-wrap:wrap">
-      <button class="btn" id="nextBtn"></button>
-      <button class="btn ghost hidden" id="lockBtn">נעל עכשיו</button>
-    </div>
-    <p class="errt" id="cerr" role="alert"></p>
-  </section>
-
-  <section class="card hidden" id="rankCard" style="display:grid;gap:10px">
-    <h2 style="font-size:22px">דירוג מלא</h2>
-    <p class="muted" id="rankNote"></p>
-    <table class="rank">
-      <thead><tr><th>מקום</th><th>שחקן</th><th>בשאלה האחרונה</th><th>פעמים שצדק/ה</th><th>ניקוד כולל</th></tr></thead>
-      <tbody id="rankBody"></tbody>
-    </table>
-  </section>
+<!-- כניסה -->
+<main id="login" class="wrap hidden" style="max-width:440px;display:grid;gap:18px;padding-top:10vh">
+  <h1 class="brand" style="font-size:44px;text-align:center;line-height:1.1">מי באמת מכיר<br>את הקהל?</h1>
+  <form id="loginForm" class="card" style="display:grid;gap:12px" novalidate>
+    <p style="font:800 20px Rubik">כניסת מנחה</p>
+    <label class="lbl" for="email">אימייל</label>
+    <input class="field ltr" id="email" type="email" autocomplete="username" required>
+    <label class="lbl" for="password">סיסמה</label>
+    <input class="field ltr" id="password" type="password" autocomplete="current-password" required>
+    <button class="btn full" id="loginBtn" type="submit">כניסה</button>
+    <p class="errt" id="loginErr" role="alert"></p>
+  </form>
 </main>
-<script type="module" src="js/host.js?v=m4b"></script>
+
+<!-- הקונסולה -->
+<div id="app" class="hidden">
+  <header class="topbar">
+    <b class="brand" style="font-size:22px">מי באמת מכיר את הקהל?</b>
+    <nav class="tabs" role="tablist">
+      <button class="tab" data-tab="live" role="tab">משחק חי</button>
+      <button class="tab" data-tab="bank" role="tab">מאגר שאלות</button>
+      <button class="tab" data-tab="games" role="tab">משחקים</button>
+    </nav>
+    <span class="muted" id="liveTag" style="font:700 15px Rubik"></span>
+    <button class="btn ghost sm" id="logout">יציאה</button>
+  </header>
+
+  <main class="wrap wide">
+    <!-- משחק חי -->
+    <section id="tab-live" class="panel" style="display:grid;gap:18px">
+      <div class="card" id="noGame" style="display:grid;gap:10px;justify-items:start">
+        <h2 style="font-size:24px">אין משחק פתוח</h2>
+        <p class="muted">צרו משחק חדש או פתחו משחק קיים בלשונית "משחקים".</p>
+        <button class="btn" data-goto="games">למשחקים ←</button>
+      </div>
+
+      <section class="card hidden" id="live" style="display:grid;gap:14px">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+          <h2 style="font-size:24px"><span id="gname"></span> · <span class="ltr" id="gcode"></span></h2>
+          <span class="tag" id="phase">Lobby</span>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <a class="btn ghost" id="openScreen" target="_blank" rel="noopener">פתח מסך קהל ↗</a>
+          <button class="btn teal" id="start">התחל משחק (סגור כניסה)</button>
+        </div>
+        <div id="lobbyInfo" style="display:grid;gap:10px">
+          <div style="display:flex;gap:14px;align-items:baseline"><b id="count" class="ltr" style="font:900 40px Rubik">0</b><span class="muted">שחקנים מחוברים</span></div>
+          <div class="avs" id="avs" style="justify-content:flex-start"></div>
+        </div>
+      </section>
+
+      <section class="card hidden" id="control" style="display:grid;gap:16px" aria-live="polite">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
+          <h2 style="font-size:22px" id="qtitle"></h2>
+          <span class="ltr" id="clock" style="font:900 34px Rubik;color:var(--sun)"></span>
+        </div>
+        <p id="qtext" style="font-size:20px"></p>
+        <div class="stats">
+          <div class="stat"><b class="ltr" id="sPlayers">0</b><small>מחוברים</small></div>
+          <div class="stat"><b class="ltr" id="sAns">0</b><small>ענו</small></div>
+          <div class="stat"><b class="ltr" id="sBets">0</b><small>הימרו</small></div>
+          <div class="stat"><b class="ltr" id="sLeft">–</b><small>נותר (שניות)</small></div>
+          <div class="stat secret"><b class="ltr" id="sTruth">–</b><small id="sTruthLbl">האמת (סודי)</small></div>
+        </div>
+        <p class="alert hidden" id="lowAlert">⚠ פחות ממחצית השחקנים ענו. אפשר לחכות, או לנעול ולהמשיך.</p>
+        <p id="reveal" class="muted"></p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <button class="btn" id="nextBtn"></button>
+          <button class="btn ghost hidden" id="lockBtn">נעל עכשיו</button>
+        </div>
+        <p class="errt" id="cerr" role="alert"></p>
+      </section>
+
+      <section class="card hidden" id="rankCard" style="display:grid;gap:10px">
+        <h2 style="font-size:22px">מי ענה מה</h2>
+        <p class="muted" id="rankNote"></p>
+        <div style="overflow-x:auto">
+          <table class="rank">
+            <thead><tr><th>מקום</th><th>שחקן</th><th>תשובה</th><th>הימור</th><th>בשאלה הזו</th><th>פעמים שצדק/ה</th><th>ניקוד כולל</th></tr></thead>
+            <tbody id="rankBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- מאגר שאלות -->
+    <section id="tab-bank" class="panel hidden">
+      <div class="split">
+        <div class="card" style="display:grid;gap:12px;align-content:start">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <h2 style="font-size:22px">מאגר שאלות <span class="muted ltr" id="bankCount"></span></h2>
+            <button class="btn sm" id="newQ">+ שאלה חדשה</button>
+          </div>
+          <ul class="qlist" id="qlist"></ul>
+        </div>
+
+        <form class="card" id="qform" style="display:grid;gap:12px;align-content:start" novalidate>
+          <h2 style="font-size:22px" id="qformTitle">שאלה חדשה</h2>
+          <div>
+            <span class="lbl">סוג השאלה</span>
+            <div class="seg" role="radiogroup">
+              <label><input type="radio" name="qtype" value="yes_no" checked><span>כן / לא</span></label>
+              <label><input type="radio" name="qtype" value="knowledge"><span>שאלת ידע</span></label>
+            </div>
+          </div>
+          <div>
+            <label class="lbl" for="qtext_in">טקסט השאלה</label>
+            <textarea class="field" id="qtext_in" rows="2" maxlength="300" placeholder="לדוגמה: מי כאן ישן פעם לילה שלם על ערסל?"></textarea>
+          </div>
+          <div id="knowBox" class="hidden" style="display:grid;gap:8px">
+            <span class="lbl">אפשרויות (2 עד 4). סמנו את התשובה הנכונה</span>
+            <div id="optRows" style="display:grid;gap:8px"></div>
+          </div>
+          <div>
+            <span class="lbl">טווחי הימור</span>
+            <div class="seg" role="radiogroup">
+              <label><input type="radio" name="rmode" value="auto" checked><span>אוטומטי לפי מספר השחקנים</span></label>
+              <label><input type="radio" name="rmode" value="manual"><span>ידני</span></label>
+            </div>
+            <div id="rangeBox" class="hidden" style="display:grid;gap:8px;margin-top:10px"></div>
+          </div>
+          <div class="row3">
+            <div><label class="lbl" for="ansSec">זמן תשובה (שניות)</label><input class="field ltr" id="ansSec" type="number" min="5" max="60" value="15"></div>
+            <div><label class="lbl" for="betSec">זמן הימור (שניות)</label><input class="field ltr" id="betSec" type="number" min="5" max="60" value="15"></div>
+            <div><label class="lbl" for="pts">ניקוד בסיס</label><input class="field ltr" id="pts" type="number" min="100" max="5000" step="100" value="1000"></div>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            <button class="btn teal" id="saveQ" type="submit">שמור</button>
+            <button class="btn ghost sm hidden" id="delQ" type="button">מחק שאלה</button>
+            <span class="okt" id="qok" role="status"></span>
+          </div>
+          <p class="errt" id="qerr" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- משחקים -->
+    <section id="tab-games" class="panel hidden" style="display:grid;gap:18px">
+      <form class="card" id="gform" style="display:grid;gap:12px" novalidate>
+        <h2 style="font-size:22px">יצירת משחק לאירוע</h2>
+        <div><label class="lbl" for="gname_in">שם המשחק</label><input class="field" id="gname_in" maxlength="60" placeholder="לדוגמה: ערב משפחתי · חנוכה"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="lbl" style="margin:0">בחרו שאלות לפי הסדר שבו ישאלו</span>
+          <span class="muted"><b class="ltr" id="pickCount">0</b> נבחרו</span>
+        </div>
+        <ul class="qlist pick" id="pickList"></ul>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <button class="btn" id="createGame" type="submit">צור משחק</button>
+          <button class="btn ghost sm" id="clearPick" type="button">נקה בחירה</button>
+        </div>
+        <p class="errt" id="gerr" role="alert"></p>
+      </form>
+
+      <section class="card" style="display:grid;gap:10px">
+        <h2 style="font-size:22px">משחקים אחרונים</h2>
+        <ul class="glist" id="glist"></ul>
+      </section>
+    </section>
+  </main>
+</div>
+
+<script type="module" src="js/host.js?v=m5"></script>
 </body>
 </html>

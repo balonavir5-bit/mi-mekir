@@ -1,16 +1,72 @@
-import { callApi } from "./api.js?v=m4b";
-import { listenToGame } from "./realtime.js?v=m4b";
-import { avatar, bump, errorText } from "./ui.js?v=m4b";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m4b";
+import { callApi } from "./api.js?v=m5";
+import { listenToGame } from "./realtime.js?v=m5";
+import { avatar, bump, errorText } from "./ui.js?v=m5";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5";
+import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5";
 
-// זמני עד Milestone 5: משחק בדיקה בלי כניסת מנחה.
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
+
+// כל קריאת מנחה: אם פג תוקף הכניסה, חוזרים למסך הכניסה.
+export async function hostApi(action, data) {
+  const r = await rawHostApi(action, data);
+  if (!r.ok && (r.error === "auth_required" || r.error === "not_host")) showLogin(errorText(r.error));
+  return r;
+}
+
+// ---------- כניסה וניווט ----------
+
+function showLogin(msg = "") {
+  $("app").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  $("loginErr").textContent = msg ? "✕ " + msg : "";
+}
+
+async function showApp() {
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("app").classList.add("screen-in");
+  const saved = localStorage.getItem(SAVED);
+  if (saved && !code) await openGame(saved, { quiet: true });
+  go(code ? "live" : "games");
+}
+
+export function go(tab) {
+  document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("hidden", p.id !== "tab-" + tab));
+  if (tab === "bank") showBank();
+  if (tab === "games") showGames();
+}
+
+document.querySelectorAll(".tab,[data-goto]").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab || b.dataset.goto)));
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("loginErr").textContent = "";
+  $("loginBtn").disabled = true;
+  const r = await signIn($("email").value.trim(), $("password").value);
+  $("loginBtn").disabled = false;
+  if (!r.ok) { $("loginErr").textContent = "✕ " + errorText(r.error); return; }
+  // בדיקה שהמשתמש הוא באמת המנחה.
+  const check = await rawHostApi("host_games");
+  if (!check.ok) { await signOut(); showLogin(errorText(check.error)); return; }
+  $("password").value = "";
+  showApp();
+});
+
+$("logout").addEventListener("click", async () => { await signOut(); location.reload(); });
+
+// ---------- משחק חי ----------
+
 let code = null;
 let state = null;
 let counts = { count: 0, answered: 0, bet_count: 0 };
 let tick = null;
 let lockAsked = false;
+let stopListen = null;
+let poller = null;
+let answers = null;
 
 const NEXT = {
   question_ready: ["answering", "הצג שאלה והתחל טיימר"],
@@ -30,59 +86,78 @@ function showStats() {
   $("sAns").textContent = counts.answered;
   $("sBets").textContent = counts.bet_count;
   const p = state?.phase;
-  const done = p === "betting" ? counts.bet_count : counts.answered;
-  $("sLeft").textContent = p === "answering" || p === "betting" ? Math.max(0, counts.count - done) : "–";
-  const low = (p === "answering_ended" || p === "answering") && counts.count > 0 && counts.answered < counts.count / 2;
+  const low = state?.status === "live" && (p === "answering" || p === "answering_ended") && counts.count > 0 && counts.answered < counts.count / 2;
   $("lowAlert").classList.toggle("hidden", !(low && p === "answering_ended"));
+  $("sTruth").textContent = answers && answers.index === state?.index ? answers.truth : "–";
+  $("sTruthLbl").textContent = answers?.question?.type === "knowledge" ? "ענו נכון (סודי)" : 'ענו "כן" (סודי)';
 }
 
 function runClock() {
   clearInterval(tick);
   $("clock").textContent = "";
+  $("sLeft").textContent = "–";
   if (state?.phase !== "answering" && state?.phase !== "betting") return;
   lockAsked = false;
   const step = () => {
     const ms = remainingMs(state.phase_ends_at);
-    $("clock").textContent = `0:${String(Math.ceil(ms / 1000)).padStart(2, "0")}`;
+    const sec = Math.ceil(ms / 1000);
+    $("clock").textContent = `0:${String(sec).padStart(2, "0")}`;
+    $("sLeft").textContent = sec;
     if (ms <= 0 && !lockAsked) { lockAsked = true; callApi("host_lock", { code }); }
   };
   step();
   tick = setInterval(step, 250);
 }
 
-let rankedAt = null;
-async function loadRanking() {
-  const key = `${state.status}:${state.index}:${state.phase}`;
-  if (rankedAt === key) return;
-  rankedAt = key;
-  const r = await callApi("host_ranking", { code });
+// טבלת "מי ענה מה": תשובה, הימור, תוצאה בשאלה הנוכחית ודירוג.
+async function loadAnswers() {
+  if (!code || !state || state.status === "lobby") return;
+  const r = await hostApi("host_answers", { code });
   if (!r.ok) return;
-  const body = $("rankBody");
-  const res = (rd) => !rd ? h("span", { class: "res none" }, "–")
-    : rd.bet === null ? h("span", { class: "res none" }, "לא הימר/ה")
-    : rd.correct ? h("span", { class: "res ok" }, "✓ צדק/ה ", h("span", { class: "ltr" }, "+" + fmt(rd.points)))
-    : h("span", { class: "res no" }, "✗ לא צדק/ה");
-  const winners = r.ranking.filter((p) => p.round?.correct).length;
-  $("rankNote").textContent = state.status === "ended" ? "" : `בשאלה ${state.index + 1}: ${winners} מתוך ${r.ranking.length} צדקו.`;
-  body.replaceChildren(...r.ranking.map((p) => h("tr", {},
-    h("td", { class: "num" }, String(p.rank ?? "–")),
-    h("td", {}, h("span", { style: "display:inline-flex;gap:8px;align-items:center" }, p.nickname, moveBadge(p.rank, p.prev_rank))),
-    h("td", {}, res(p.round)),
-    h("td", { class: "num" }, String(p.correct)),
-    h("td", { class: "num", style: "color:var(--sun)" }, fmt(p.score)))));
+  answers = r;
+  showStats();
+  const q = r.question;
+  const p = state.phase;
+  const scored = state.status === "ended" || p === "reveal_truth" || p === "leaderboard";
+  const ranges = state.ranges;
+  const ansCell = (row) => {
+    if (row.answer === null) return h("span", { class: "res none" }, "–");
+    const text = q?.options?.[row.answer] ?? "?";
+    if (q?.type === "knowledge") return h("span", { class: "res " + (row.answer === q.correct_option ? "ok" : "no") }, (row.answer === q.correct_option ? "✓ " : "✕ ") + text);
+    return h("span", {}, text);
+  };
+  const betCell = (row) => row.bet === null ? h("span", { class: "res none" }, "–")
+    : h("span", { class: `chip c${row.bet}` }, h("span", { class: "ltr" }, ranges?.[row.bet] ? rangeLabel(ranges[row.bet]) : String(row.bet + 1)));
+  const resCell = (row) => !scored || row.right === null ? h("span", { class: "res none" }, "–")
+    : row.bet === null ? h("span", { class: "res none" }, "לא הימר/ה")
+    : row.right ? h("span", { class: "res ok" }, "✓ צדק/ה ", h("span", { class: "ltr" }, "+" + fmt(row.points)))
+    : h("span", { class: "res no" }, "✕ לא צדק/ה");
+  const winners = r.rows.filter((x) => x.right).length;
+  $("rankNote").textContent = scored && state.status !== "ended"
+    ? `בשאלה ${state.index + 1}: ${winners} מתוך ${r.rows.length} צדקו בהימור.`
+    : state.status === "ended" ? "הדירוג הסופי." : "התשובות מתעדכנות בזמן אמת. רק אתם רואים את הטבלה הזו.";
+  $("rankBody").replaceChildren(...r.rows.map((row) => h("tr", {},
+    h("td", { class: "num" }, String(row.rank ?? "–")),
+    h("td", {}, h("span", { style: "display:inline-flex;gap:8px;align-items:center" }, row.nickname, moveBadge(row.rank, row.prev_rank))),
+    h("td", {}, ansCell(row)),
+    h("td", {}, betCell(row)),
+    h("td", {}, resCell(row)),
+    h("td", { class: "num" }, String(row.correct)),
+    h("td", { class: "num", style: "color:var(--sun)" }, fmt(row.score)))));
   $("rankCard").classList.remove("hidden");
 }
 
 function render() {
   const s = state;
-  $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : PHASE_NAME[s.phase] || "Lobby";
+  $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : s.status === "lobby" ? "Lobby" : PHASE_NAME[s.phase] || "";
+  $("liveTag").textContent = `${$("gname").textContent} · ${code}`;
   if (s.status === "lobby") return;
   $("start").classList.add("hidden");
   $("lobbyInfo").classList.add("hidden");
   $("control").classList.remove("hidden");
   $("cerr").textContent = "";
+  loadAnswers();
 
-  if (s.status === "ended" || s.phase === "reveal_truth" || s.phase === "leaderboard") loadRanking();
   if (s.status === "ended") {
     clearInterval(tick);
     $("qtitle").textContent = "המשחק נגמר";
@@ -95,20 +170,20 @@ function render() {
   }
 
   $("qtitle").textContent = `שאלה ${s.index + 1} מתוך ${s.total}`;
-  $("qtext").textContent = s.question ? s.question.text : "השאלה תוצג לקהל כשתלחצו על הכפתור.";
+  $("qtext").textContent = s.question ? s.question.text : (answers?.index === s.index && answers.question ? answers.question.text + " (עוד לא מוצגת לקהל)" : "השאלה תוצג לקהל כשתלחצו על הכפתור.");
   const live = s.phase === "answering" || s.phase === "betting";
   $("lockBtn").classList.toggle("hidden", !live);
   const nx = NEXT[s.phase];
   $("nextBtn").classList.toggle("hidden", !nx);
   if (nx) {
-    $("nextBtn").textContent = s.phase === "leaderboard" && s.index + 1 >= s.total ? "סיים משחק" : nx[1];
+    $("nextBtn").textContent = (s.phase === "leaderboard" && s.index + 1 >= s.total ? "סיים משחק" : nx[1]) + " ←";
     $("nextBtn").dataset.to = nx[0];
     $("nextBtn").disabled = false;
   }
   let info = "";
-  if (s.ranges) info = "טווחים: " + s.ranges.map((r) => "\u2066" + rangeLabel(r) + "\u2069").join(" · ");
+  if (s.ranges) info = "טווחים: " + s.ranges.map((r) => "⁦" + rangeLabel(r) + "⁩").join(" · ");
   if (s.bets) info += ` | הימורים: ${s.bets.join(" · ")}`;
-  if (s.phase === "reveal_truth") info += ` | האמת: ${s.truth}, צדקו: ${s.winners}`;
+  if (s.phase === "reveal_truth" || s.phase === "leaderboard") info += ` | האמת: ${s.truth}, צדקו: ${s.winners}`;
   $("reveal").textContent = info;
   runClock();
   showStats();
@@ -123,18 +198,31 @@ function setState(s) {
   render();
 }
 
-function openGame(name, gameCode) {
-  code = gameCode;
+// פותח משחק קיים בקונסולה (אחרי יצירה, מהרשימה, או אחרי רענון).
+export async function openGame(gameCode, { quiet = false } = {}) {
+  const r = await callApi("public_state", { code: gameCode });
+  if (!r.ok) { if (!quiet) alertErr(r.error); localStorage.removeItem(SAVED); return false; }
+  stopListen?.(); clearInterval(poller); clearInterval(tick);
+  code = r.game.code;
+  state = null; answers = null;
+  counts = { count: r.count, answered: 0, bet_count: 0 };
   localStorage.setItem(SAVED, code);
-  $("create").classList.add("hidden");
+  $("noGame").classList.add("hidden");
   $("live").classList.remove("hidden");
-  $("live").classList.add("screen-in");
-  $("gname").textContent = name;
+  $("control").classList.add("hidden");
+  $("rankCard").classList.add("hidden");
+  $("start").classList.remove("hidden");
+  $("start").disabled = false;
+  $("lobbyInfo").classList.remove("hidden");
+  $("gname").textContent = r.game.name;
   $("gcode").textContent = code;
+  $("liveTag").textContent = `${r.game.name} · ${code}`;
   $("openScreen").href = `screen.html?code=${code}`;
-  startPoll();
+  $("count").textContent = r.count;
+  $("avs").replaceChildren(...r.players.map((n) => avatar(n)));
+  $("phase").textContent = "Lobby";
 
-  listenToGame(code, (event, payload) => {
+  stopListen = listenToGame(code, (event, payload) => {
     if (event === "player_joined") {
       counts.count = payload.count;
       bump($("count"), payload.count);
@@ -147,67 +235,56 @@ function openGame(name, gameCode) {
       if (payload.answered !== undefined) counts.answered = payload.answered;
       if (payload.bet_count !== undefined) counts.bet_count = payload.bet_count;
       showStats();
+      loadAnswers();
     }
   });
-}
 
-// גיבוי לחיבור החי: בודקים את מצב המשחק כל כמה שניות.
-let polling = false;
-function startPoll() {
-  if (polling) return;
-  polling = true;
-  setInterval(async () => {
+  // גיבוי לחיבור החי: בודקים את מצב המשחק כל כמה שניות.
+  poller = setInterval(async () => {
     if (!code || document.hidden || state?.status === "ended") return;
-    const r = await callApi("public_state", { code });
-    if (!r.ok) return;
-    counts.count = r.count;
-    if (r.game.status === "lobby") { $("count").textContent = r.count; return; }
-    const s = r.state;
+    const p = await callApi("public_state", { code });
+    if (!p.ok) return;
+    counts.count = p.count;
+    if (p.game.status === "lobby") { $("count").textContent = p.count; return; }
+    const s = p.state;
     if (state && s.status === state.status && s.phase === state.phase && s.index === state.index) {
       counts.answered = s.answered ?? counts.answered; counts.bet_count = s.bet_count ?? counts.bet_count; showStats(); return;
     }
     setState(s);
   }, 4000);
+
+  if (r.game.status !== "lobby") setState(r.state);
+  return true;
 }
 
-$("new").addEventListener("click", async () => {
-  $("err").textContent = "";
-  $("new").disabled = true;
-  const r = await callApi("host_create_test_game", { name: $("name").value });
-  $("new").disabled = false;
-  if (!r.ok) { $("err").textContent = "✕ " + errorText(r.error); return; }
-  openGame(r.name, r.code);
-});
+function alertErr(code) { $("cerr").textContent = "✕ " + errorText(code); }
 
 $("start").addEventListener("click", async () => {
   $("start").disabled = true;
-  const r = await callApi("host_start", { code });
+  const r = await hostApi("host_start", { code });
   if (r.ok) setState(r.state);
-  else { $("start").disabled = false; $("err").textContent = "✕ " + errorText(r.error); }
+  else { $("start").disabled = false; alertErr(r.error); }
 });
 
 $("nextBtn").addEventListener("click", async () => {
   $("nextBtn").disabled = true;
-  const r = await callApi("host_phase", { code, to: $("nextBtn").dataset.to });
+  const r = await hostApi("host_phase", { code, to: $("nextBtn").dataset.to });
   if (r.ok) setState(r.state);
-  else { $("nextBtn").disabled = false; $("cerr").textContent = "✕ " + errorText(r.error); }
+  else { $("nextBtn").disabled = false; alertErr(r.error); }
 });
 
 $("lockBtn").addEventListener("click", async () => {
   $("lockBtn").disabled = true;
-  await callApi("host_lock", { code, force: true });
+  await hostApi("host_lock", { code, force: true });
   $("lockBtn").disabled = false;
 });
 
-// רענון הדף באמצע משחק: חוזרים לאותו משחק.
+// ---------- הפעלה ----------
+
+initBank(hostApi);
+initGames(hostApi, async (gameCode) => { if (await openGame(gameCode)) go("live"); });
+
 (async () => {
-  const saved = localStorage.getItem(SAVED);
-  if (!saved) return;
-  const r = await callApi("public_state", { code: saved });
-  if (!r.ok || r.game.status === "ended") { localStorage.removeItem(SAVED); return; }
-  counts.count = r.count;
-  $("count").textContent = r.count;
-  r.players.forEach((n) => $("avs").appendChild(avatar(n)));
-  openGame(r.game.name, r.game.code);
-  if (r.game.status !== "lobby") setState(r.state);
+  if (await accessToken()) showApp();
+  else showLogin();
 })();

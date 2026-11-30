@@ -29,3 +29,17 @@
 - לחיצה על "שלח הודעת בדיקה" ב-host מציגה את ההודעה במסך הקהל ובטלפון, תוך פחות משתי שניות.
 - קריאה לפונקציה מאתר אחר נחסמת (`origin_not_allowed`).
 - בקוד שבריפו אין Secret key ואין מפתח של Gemini.
+
+# Milestone 5: כניסת מנחה
+
+הקונסולה דורשת כניסה עם אימייל וסיסמה. מגדירים פעם אחת:
+
+1. **Supabase ← Authentication ← Users ← Add user ← Create new user.** כותבים אימייל וסיסמה, ומסמנים Auto Confirm User.
+2. לוחצים על המשתמש החדש ומעתיקים את ה-**User UID**.
+3. **Supabase ← Authentication ← Sign In / Providers:** מכבים את Allow new users to sign up, כדי שאף אחד אחר לא יוכל להירשם.
+4. **Vercel ← Settings ← Environment Variables:** מוסיפים `HOST_USER_ID` = ה-User UID, ושומרים.
+5. מעלים את הקוד החדש ל-GitHub. Vercel בונה מחדש לבד, עם המשתנה החדש.
+
+הסיסמה נשמרת רק ב-Supabase. היא לא נכנסת לקוד ולא ל-Vercel.
+לפעולות הניהול נשלח מהדפדפן רק טוקן כניסה זמני, והפונקציה בודקת אותו מול Supabase בכל קריאה.
+הדפדפן לא ניגש לטבלאות ישירות. הכל עובר דרך הפונקציה.

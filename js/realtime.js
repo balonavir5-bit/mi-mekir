@@ -1,10 +1,10 @@
-import { CONFIG } from "./config.js?v=m4b";
+import { CONFIG } from "./config.js?v=m5";
 
 // חיבור ל-Supabase Realtime עם המפתח הציבורי. האזנה בלבד.
 // הלקוח נוצר רק כשצריך, כך שתקלה בטעינת הספרייה לא מפילה את שאר הדף.
 let client = null;
 
-function getClient() {
+export function getClient() {
   if (!client && window.supabase?.createClient) {
     client = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY);
   }

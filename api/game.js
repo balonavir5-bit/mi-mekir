@@ -1,13 +1,13 @@
 // הפונקציה היחידה של המשחק. ראו spec/ARCHITECTURE.md, סעיף "לוגיקה".
 // המפתחות נקראים ממשתני הסביבה של Vercel בלבד, ולעולם לא חוזרים לדפדפן.
-// SUPABASE_URL, SUPABASE_SECRET_KEY, ALLOWED_ORIGIN
+// SUPABASE_URL, SUPABASE_SECRET_KEY, ALLOWED_ORIGIN, HOST_USER_ID
 
 import { createHash, randomBytes, randomInt } from "node:crypto";
 
-const MAX_BODY_CHARS = 5000;
+const MAX_BODY_CHARS = 8000;
 const MAX_PLAYERS = 50;
 
-// סדר השלבים בכל שאלה. ניקוד ו-Leaderboard יתווספו ב-Milestone 4.
+// סדר השלבים בכל שאלה.
 const PHASES = ["question_ready", "answering", "answering_ended", "betting", "betting_ended", "reveal_bets", "reveal_truth", "leaderboard"];
 const phaseAt = (p) => PHASES.indexOf(p);
 
@@ -221,22 +221,72 @@ async function scoreRound(game, q, correct_range) {
   return { players: ranked, top };
 }
 
-// ---------- שאלות דוגמה זמניות (עד מאגר השאלות ב-Milestone 5) ----------
+// ---------- אימות מנחה ----------
 
-const SAMPLE_QUESTIONS = [
-  { text: "האם ישנת אי פעם לילה שלם על ערסל?", type: "yes_no", options: ["כן", "לא"], correct_option: null },
-  { text: "האם אכלת פעם פיצה עם אננס?", type: "yes_no", options: ["כן", "לא"], correct_option: null },
-  { text: "מה עיר הבירה של אוסטרליה?", type: "knowledge", options: ["סידני", "מלבורן", "קנברה", "פרת'"], correct_option: 2 },
-];
-
-async function sampleQuestionIds() {
-  let { data } = await db("GET", "questions?select=id&order=created_at.asc&limit=3");
-  if (!data || data.length < 3) {
-    await db("POST", "questions", SAMPLE_QUESTIONS.slice(data?.length || 0));
-    ({ data } = await db("GET", "questions?select=id&order=created_at.asc&limit=3"));
-  }
-  return data.map((r) => r.id);
+// כל פעולת ניהול דורשת כניסה. Supabase Auth מאמת את הטוקן, ואנחנו בודקים שזה המנחה.
+async function requireHost(req) {
+  const auth = String(req.headers?.authorization || "");
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!token) throw new ApiError("auth_required", 401);
+  if (!process.env.HOST_USER_ID) throw new ApiError("host_not_configured", 500);
+  const r = await fetch(`${process.env.SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: process.env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${token}` },
+  });
+  if (!r.ok) throw new ApiError("auth_required", 401);
+  const user = await r.json();
+  if (user?.id !== process.env.HOST_USER_ID) throw new ApiError("not_host", 403);
+  return user;
 }
+
+// פעולות שלא דורשות כניסה: שחקנים, מסך הקהל, ונעילה בסוף הזמן (שהשרת בודק בעצמו).
+const PUBLIC_ACTIONS = new Set(["ping", "public_state", "join", "rejoin", "my_result", "submit_answer", "submit_bet"]);
+const needsHost = (body) => !PUBLIC_ACTIONS.has(body.action) && !(body.action === "host_lock" && !body.force);
+
+// ---------- בדיקת שאלה לפני שמירה ----------
+
+const QUESTION_FIELDS = "id,text,type,options,correct_option,bet_ranges,answer_seconds,bet_seconds,base_points,created_at,updated_at";
+const clampInt = (v, min, max, code) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new ApiError(code);
+  return n;
+};
+const cleanText = (v, max) => String(v ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+
+export function validateQuestion(q) {
+  const text = cleanText(q.text, 300);
+  if (!text) throw new ApiError("question_text_empty");
+  const type = q.type === "knowledge" ? "knowledge" : q.type === "yes_no" ? "yes_no" : null;
+  if (!type) throw new ApiError("question_type_bad");
+  let options = ["כן", "לא"];
+  let correct_option = null;
+  if (type === "knowledge") {
+    options = (Array.isArray(q.options) ? q.options : []).map((o) => cleanText(o, 80)).filter(Boolean);
+    if (options.length < 2 || options.length > 4) throw new ApiError("question_options_bad");
+    correct_option = clampInt(q.correct_option, 0, options.length - 1, "question_correct_bad");
+  }
+  // טווחים: null = אוטומטי לפי מספר השחקנים. אחרת ארבעה טווחים רציפים מ-0, האחרון פתוח.
+  let bet_ranges = null;
+  if (Array.isArray(q.bet_ranges)) {
+    if (q.bet_ranges.length !== 4) throw new ApiError("question_ranges_bad");
+    bet_ranges = q.bet_ranges.map((r, i) => ({
+      min: clampInt(r?.min, 0, 999, "question_ranges_bad"),
+      max: i === 3 ? null : clampInt(r?.max, 0, 999, "question_ranges_bad"),
+    }));
+    if (bet_ranges[0].min !== 0) throw new ApiError("question_ranges_bad");
+    for (let i = 0; i < 3; i++) {
+      if (bet_ranges[i].max < bet_ranges[i].min || bet_ranges[i + 1].min !== bet_ranges[i].max + 1) throw new ApiError("question_ranges_bad");
+    }
+  }
+  return {
+    text, type, options, correct_option, bet_ranges,
+    answer_seconds: clampInt(q.answer_seconds ?? 15, 5, 60, "question_seconds_bad"),
+    bet_seconds: clampInt(q.bet_seconds ?? 15, 5, 60, "question_seconds_bad"),
+    base_points: clampInt(q.base_points ?? 1000, 100, 5000, "question_points_bad"),
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cleanId = (id) => { const s = String(id || ""); if (!UUID.test(s)) throw new ApiError("bad_id"); return s; };
 
 // ---------- פעולות ----------
 
@@ -245,19 +295,79 @@ const actions = {
     return { ok: true, time: nowIso() };
   },
 
-  // זמני עד Milestone 5 (אז ייכנס אימות מנחה): יוצר משחק בדיקה עם שלוש שאלות דוגמה.
-  async host_create_test_game({ name }) {
-    const gameName = String(name || "משחק בדיקה").slice(0, 60);
-    const question_ids = await sampleQuestionIds();
+  // ---------- מאגר שאלות ----------
+
+  async host_questions() {
+    const { data } = await db("GET", `questions?select=${QUESTION_FIELDS}&order=created_at.desc`);
+    return { ok: true, questions: data || [] };
+  },
+
+  async host_question_save({ question }) {
+    const clean = validateQuestion(question || {});
+    if (question?.id) {
+      const id = cleanId(question.id);
+      const { data } = await db("PATCH", `questions?id=eq.${id}`, { ...clean, updated_at: nowIso() }, "return=representation");
+      if (!data?.length) throw new ApiError("question_not_found", 404);
+      return { ok: true, question: data[0] };
+    }
+    const { data } = await db("POST", "questions", clean, "return=representation");
+    return { ok: true, question: data[0] };
+  },
+
+  async host_question_delete({ id }) {
+    const qid = cleanId(id);
+    const { data: used } = await db("GET", `games?status=in.(lobby,live)&question_ids=cs.${encodeURIComponent(JSON.stringify([qid]))}&select=id&limit=1`);
+    if (used?.length) throw new ApiError("question_in_use", 409);
+    await db("DELETE", `questions?id=eq.${qid}`);
+    return { ok: true };
+  },
+
+  // ---------- משחקים ----------
+
+  async host_games() {
+    const { data } = await db("GET", "games?select=name,code,status,question_ids,current_index,created_at&order=created_at.desc&limit=30");
+    return { ok: true, games: (data || []).map((g) => ({ name: g.name, code: g.code, status: g.status, total: (g.question_ids || []).length, index: g.current_index, created_at: g.created_at })) };
+  },
+
+  async host_create_game({ name, question_ids }) {
+    const gameName = cleanText(name, 60);
+    if (!gameName) throw new ApiError("game_name_empty");
+    const ids = Array.isArray(question_ids) ? question_ids.map(cleanId) : [];
+    if (ids.length < 1 || ids.length > 40 || new Set(ids).size !== ids.length) throw new ApiError("game_questions_bad");
+    const { data: found } = await db("GET", `questions?id=in.(${ids.join(",")})&select=id`);
+    if ((found || []).length !== ids.length) throw new ApiError("game_questions_bad");
     for (let i = 0; i < 5; i++) {
       const code = String(randomInt(100000, 1000000));
-      const { status, data } = await db("POST", "games", { name: gameName, code, status: "lobby", question_ids }, "return=representation");
+      const { status, data } = await db("POST", "games", { name: gameName, code, status: "lobby", question_ids: ids }, "return=representation");
       if (status !== 409) return { ok: true, code: data[0].code, name: data[0].name };
     }
     throw new ApiError("code_generation_failed", 500);
   },
 
-  // זמני עד Milestone 5: סוגר את הכניסה ומכין את השאלה הראשונה.
+  // "מי ענה מה" בשאלה הנוכחית. רק למנחה המחובר.
+  async host_answers({ code }) {
+    const game = await getGame(code);
+    const q = await getQuestion(game);
+    const players = await listPlayers(game.id, "id,nickname,rounds,total_score,correct_count,total_bet_ms,rank,prev_rank");
+    const k = qKey(game.current_index);
+    const list = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
+    const rows = list.map((p) => {
+      const e = p.rounds?.[k] || {};
+      return {
+        nickname: p.nickname, rank: p.rank, prev_rank: p.prev_rank ?? null, score: p.total_score, correct: p.correct_count,
+        answer: e.answer ?? null, bet: e.bet ?? null, answer_ms: e.answer_ms ?? null, bet_ms: e.bet_ms ?? null,
+        points: e.points ?? null, right: e.points !== undefined ? !!e.correct : null,
+      };
+    });
+    const truth = q ? rows.filter((r) => r.answer !== null && isCorrectAnswer(q, r.answer)).length : 0;
+    return {
+      ok: true, index: game.current_index,
+      question: q ? { text: q.text, type: q.type, options: q.options, correct_option: q.correct_option } : null,
+      truth, rows,
+    };
+  },
+
+  // סוגר את הכניסה ומכין את השאלה הראשונה.
   async host_start({ code }) {
     const game = await getGame(code);
     if (game.status !== "lobby") return { ok: true, state: publicView(game, await getQuestion(game)) };
@@ -272,7 +382,7 @@ const actions = {
     return { ok: true, state: publicView(g, null) };
   },
 
-  // זמני עד Milestone 5: מעבר לשלב הבא. to = השלב המבוקש.
+  // מעבר לשלב הבא. to = השלב המבוקש.
   async host_phase({ code, to }) {
     let game = await getGame(code);
     if (game.status !== "live") throw new ApiError("game_not_live", 409);
@@ -328,7 +438,7 @@ const actions = {
   },
 
   // נעילת שלב בסוף הזמן. נקרא מהקונסולה ומגיבוי במסך הקהל. Idempotent.
-  // force = נעילה מוקדמת בלחיצת המנחה (זמני עד Milestone 5 בלי אימות).
+  // force = נעילה מוקדמת בלחיצת המנחה, ודורשת כניסה.
   async host_lock({ code, force }) {
     const game = await getGame(code);
     const map = { answering: "answering_ended", betting: "betting_ended" };
@@ -411,22 +521,6 @@ const actions = {
     };
   },
 
-  // זמני עד Milestone 5 (אז יידרש אימות מנחה): הדירוג המלא לקונסולה.
-  async host_ranking({ code }) {
-    const game = await getGame(code);
-    const players = await listPlayers(game.id, "id,nickname,rounds,total_score,correct_count,total_bet_ms,rank,prev_rank");
-    const k = qKey(game.current_index);
-    const list = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
-    return {
-      ok: true, index: game.current_index,
-      ranking: list.map((p) => {
-        const e = p.rounds?.[k];
-        const round = e && e.points !== undefined ? { correct: !!e.correct, points: e.points, bet: e.bet ?? null } : null;
-        return { nickname: p.nickname, score: p.total_score, correct: p.correct_count, rank: p.rank, prev_rank: p.prev_rank ?? null, round };
-      }),
-    };
-  },
-
   async submit_answer({ code, token, option }) {
     return submit(code, token, "answer", "answering", option);
   },
@@ -482,6 +576,7 @@ export default async function handler(req, res) {
   if (!fn) return send(res, 400, { ok: false, error: "unknown_action" });
 
   try {
+    if (needsHost(body)) await requireHost(req);
     return send(res, 200, await fn(body));
   } catch (e) {
     if (e instanceof ApiError) return send(res, e.status, { ok: false, error: e.code });
