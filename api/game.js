@@ -288,6 +288,25 @@ export function validateQuestion(q) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanId = (id) => { const s = String(id || ""); if (!UUID.test(s)) throw new ApiError("bad_id"); return s; };
 
+async function checkGameInput(name, question_ids) {
+  const gameName = cleanText(name, 60);
+  if (!gameName) throw new ApiError("game_name_empty");
+  const ids = Array.isArray(question_ids) ? question_ids.map(cleanId) : [];
+  if (ids.length < 1 || ids.length > 40 || new Set(ids).size !== ids.length) throw new ApiError("game_questions_bad");
+  const { data: found } = await db("GET", `questions?id=in.(${ids.join(",")})&select=id`);
+  if ((found || []).length !== ids.length) throw new ApiError("game_questions_bad");
+  return { gameName, ids };
+}
+
+async function insertGame(name, ids, status) {
+  for (let i = 0; i < 5; i++) {
+    const code = String(randomInt(100000, 1000000));
+    const { status: st, data } = await db("POST", "games", { name, code, status, question_ids: ids }, "return=representation");
+    if (st !== 409) return { ok: true, code: data[0].code, name: data[0].name, status };
+  }
+  throw new ApiError("code_generation_failed", 500);
+}
+
 // ---------- פעולות ----------
 
 const actions = {
@@ -324,24 +343,44 @@ const actions = {
 
   // ---------- משחקים ----------
 
+  // כל המשחקים: "draft" = משחק שמור בספרייה (תבנית שאפשר להפעיל שוב ושוב). השאר = הפעלות.
   async host_games() {
-    const { data } = await db("GET", "games?select=name,code,status,question_ids,current_index,created_at&order=created_at.desc&limit=30");
-    return { ok: true, games: (data || []).map((g) => ({ name: g.name, code: g.code, status: g.status, total: (g.question_ids || []).length, index: g.current_index, created_at: g.created_at })) };
+    const { data } = await db("GET", "games?select=name,code,status,question_ids,current_index,created_at&order=created_at.desc&limit=100");
+    return { ok: true, games: (data || []).map((g) => ({ name: g.name, code: g.code, status: g.status, question_ids: g.question_ids || [], total: (g.question_ids || []).length, index: g.current_index, created_at: g.created_at })) };
   },
 
-  async host_create_game({ name, question_ids }) {
-    const gameName = cleanText(name, 60);
-    if (!gameName) throw new ApiError("game_name_empty");
-    const ids = Array.isArray(question_ids) ? question_ids.map(cleanId) : [];
-    if (ids.length < 1 || ids.length > 40 || new Set(ids).size !== ids.length) throw new ApiError("game_questions_bad");
+  // יוצר משחק. save=true שומר בספרייה בלבד. אחרת פותח הפעלה חדשה עם קוד, במצב Lobby.
+  async host_create_game({ name, question_ids, save }) {
+    const { gameName, ids } = await checkGameInput(name, question_ids);
+    return insertGame(gameName, ids, save ? "draft" : "lobby");
+  },
+
+  // עריכת משחק שמור בספרייה: שם ושאלות.
+  async host_game_update({ code, name, question_ids }) {
+    const game = await getGame(code);
+    if (game.status !== "draft") throw new ApiError("game_not_draft", 409);
+    const { gameName, ids } = await checkGameInput(name, question_ids);
+    await db("PATCH", `games?id=eq.${game.id}`, { name: gameName, question_ids: ids });
+    return { ok: true, code: game.code, name: gameName };
+  },
+
+  // הפעלה של משחק מהספרייה (או הפעלה חוזרת של משחק קודם): עותק חדש עם קוד חדש, במצב Lobby.
+  // as="draft" שומר עותק בספרייה במקום להפעיל.
+  async host_launch({ code, as }) {
+    const game = await getGame(code);
+    const ids = (game.question_ids || []).map(String);
     const { data: found } = await db("GET", `questions?id=in.(${ids.join(",")})&select=id`);
-    if ((found || []).length !== ids.length) throw new ApiError("game_questions_bad");
-    for (let i = 0; i < 5; i++) {
-      const code = String(randomInt(100000, 1000000));
-      const { status, data } = await db("POST", "games", { name: gameName, code, status: "lobby", question_ids: ids }, "return=representation");
-      if (status !== 409) return { ok: true, code: data[0].code, name: data[0].name };
-    }
-    throw new ApiError("code_generation_failed", 500);
+    const alive = ids.filter((id) => (found || []).some((q) => q.id === id));
+    if (!alive.length) throw new ApiError("game_questions_bad");
+    return insertGame(game.name, alive, as === "draft" ? "draft" : "lobby");
+  },
+
+  // מחיקה: משחק שמור בספרייה, או הפעלה שהסתיימה (יחד עם נתוני השחקנים שלה).
+  async host_game_delete({ code }) {
+    const game = await getGame(code);
+    if (game.status === "lobby" || game.status === "live") throw new ApiError("game_active", 409);
+    await db("DELETE", `games?id=eq.${game.id}`);
+    return { ok: true };
   },
 
   // "מי ענה מה" בשאלה הנוכחית. רק למנחה המחובר.
@@ -453,6 +492,7 @@ const actions = {
 
   async public_state({ code }) {
     const game = await getGame(code);
+    if (game.status === "draft") throw new ApiError("game_not_found", 404);
     const players = await listPlayers(game.id);
     const q = await getQuestion(game);
     const extra = { count: players.length };
@@ -473,6 +513,7 @@ const actions = {
   async join({ code, nickname }) {
     const nick = cleanNickname(nickname);
     const game = await getGame(code);
+    if (game.status === "draft") throw new ApiError("game_not_found", 404);
     if (game.status !== "lobby") throw new ApiError("game_started", 409);
 
     const before = await listPlayers(game.id);

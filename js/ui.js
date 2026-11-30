@@ -56,6 +56,8 @@ const ERRORS = {
   question_not_found: "השאלה לא נמצאה. רעננו את הדף.",
   game_name_empty: "תנו שם למשחק.",
   game_questions_bad: "בחרו לפחות שאלה אחת מהמאגר.",
+  game_not_draft: "אפשר לערוך רק משחק שמור בספרייה.",
+  game_active: "המשחק פתוח עכשיו. אפשר למחוק אותו רק אחרי שהוא מסתיים.",
 };
 
 export function errorText(code) {

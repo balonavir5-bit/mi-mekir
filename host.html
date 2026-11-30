@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m5">
+<link rel="stylesheet" href="css/base.css?v=m5b">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -150,8 +150,17 @@
 
     <!-- משחקים -->
     <section id="tab-games" class="panel hidden" style="display:grid;gap:18px">
-      <form class="card" id="gform" style="display:grid;gap:12px" novalidate>
-        <h2 style="font-size:22px">יצירת משחק לאירוע</h2>
+      <section class="card" style="display:grid;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 style="font-size:22px">ספריית המשחקים</h2>
+          <button class="btn sm" id="newGame" type="button">+ משחק חדש</button>
+        </div>
+        <p class="muted">משחק שמור אפשר להפעיל שוב ושוב. כל הפעלה מקבלת קוד חדש ושחקנים חדשים.</p>
+        <ul class="glist" id="libList"></ul>
+      </section>
+
+      <form class="card hidden" id="gform" style="display:grid;gap:12px" novalidate>
+        <h2 style="font-size:22px" id="gformTitle">משחק חדש לספרייה</h2>
         <div><label class="lbl" for="gname_in">שם המשחק</label><input class="field" id="gname_in" maxlength="60" placeholder="לדוגמה: ערב משפחתי · חנוכה"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <span class="lbl" style="margin:0">בחרו שאלות לפי הסדר שבו ישאלו</span>
@@ -159,20 +168,24 @@
         </div>
         <ul class="qlist pick" id="pickList"></ul>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <button class="btn" id="createGame" type="submit">צור משחק</button>
+          <button class="btn" id="saveGame" type="submit">שמור בספרייה</button>
+          <button class="btn teal" id="saveLaunch" type="button">שמור והפעל עכשיו</button>
           <button class="btn ghost sm" id="clearPick" type="button">נקה בחירה</button>
+          <button class="btn ghost sm" id="cancelGame" type="button">ביטול</button>
+          <span class="okt" id="gok" role="status"></span>
         </div>
         <p class="errt" id="gerr" role="alert"></p>
       </form>
 
       <section class="card" style="display:grid;gap:10px">
-        <h2 style="font-size:22px">משחקים אחרונים</h2>
+        <h2 style="font-size:22px">הפעלות אחרונות</h2>
         <ul class="glist" id="glist"></ul>
+        <p class="errt" id="lerr" role="alert"></p>
       </section>
     </section>
   </main>
 </div>
 
-<script type="module" src="js/host.js?v=m5"></script>
+<script type="module" src="js/host.js?v=m5b"></script>
 </body>
 </html>

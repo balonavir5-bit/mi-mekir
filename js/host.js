@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m5";
-import { listenToGame } from "./realtime.js?v=m5";
-import { avatar, bump, errorText } from "./ui.js?v=m5";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5";
-import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5";
+import { callApi } from "./api.js?v=m5b";
+import { listenToGame } from "./realtime.js?v=m5b";
+import { avatar, bump, errorText } from "./ui.js?v=m5b";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m5b";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m5b";
+import { initBank, initGames, showBank, showGames } from "./host-bank.js?v=m5b";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";

@@ -1,5 +1,5 @@
-import { errorText } from "./ui.js?v=m5";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m5";
+import { errorText } from "./ui.js?v=m5b";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m5b";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -177,7 +177,10 @@ export async function showBank() {
   else renderList();
 }
 
-// ---------- יצירת משחק ----------
+// ---------- ספריית המשחקים והפעלות ----------
+
+let games = [];
+let editingGame = null; // קוד המשחק השמור שבעריכה, או null למשחק חדש
 
 function renderPick() {
   picked = picked.filter((id) => questions.some((q) => q.id === id));
@@ -198,47 +201,103 @@ function renderPick() {
   }));
 }
 
-const STATUS = { lobby: "ממתין לשחקנים", live: "במשחק", ended: "הסתיים", draft: "טיוטה" };
+const STATUS = { lobby: "ממתין לשחקנים", live: "במשחק", ended: "הסתיים" };
+const fmtDate = (iso) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function btn(label, cls, onClick) {
+  const b = h("button", { class: "btn sm " + cls, type: "button" }, label);
+  b.addEventListener("click", async () => { b.disabled = true; await onClick(b); b.disabled = false; });
+  return b;
+}
+
+// מחיקה בשתי לחיצות, בלי חלון קופץ.
+function confirmBtn(label, onConfirm) {
+  return btn(label, "ghost", async (b) => {
+    if (b.dataset.armed !== "1") {
+      b.dataset.armed = "1"; b.textContent = "בטוח? לחצו שוב";
+      setTimeout(() => { b.dataset.armed = ""; b.textContent = label; }, 4000);
+      return;
+    }
+    await onConfirm();
+  });
+}
+
+async function launch(code, errBox) {
+  const r = await api("host_launch", { code });
+  if (!r.ok) { $(errBox).textContent = "✕ " + errorText(r.error); return; }
+  openGameCb(r.code);
+}
+
+function renderGames() {
+  const lib = games.filter((g) => g.status === "draft");
+  const runs = games.filter((g) => g.status !== "draft");
+  $("libList").replaceChildren(...(lib.length ? lib.map((g) => h("li", {},
+    h("span", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, h("b", {}, g.name), h("span", { class: "muted" }, `${g.total} שאלות`)),
+    h("span", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+      btn("▶ הפעל עכשיו", "", () => launch(g.code, "gerr")),
+      btn("ערוך", "ghost", () => editGame(g)),
+      confirmBtn("מחק", async () => { const r = await api("host_game_delete", { code: g.code }); if (r.ok) loadGames(); })))) :
+    [h("li", { class: "muted" }, "הספרייה ריקה. לחצו \"+ משחק חדש\", בחרו שאלות ושמרו.")]));
+
+  $("glist").replaceChildren(...(runs.length ? runs.map((g) => h("li", {},
+    h("span", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+      h("b", {}, g.name), h("span", { class: "ltr muted" }, g.code), h("span", { class: "badge-st " + g.status }, STATUS[g.status] || g.status),
+      h("span", { class: "muted" }, `${g.total} שאלות · ${fmtDate(g.created_at)}`)),
+    h("span", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+      btn(g.status === "ended" ? "צפה בתוצאות" : "פתח בקונסולה", g.status === "ended" ? "ghost" : "", () => openGameCb(g.code)),
+      btn("הפעל שוב", "ghost", () => launch(g.code, "lerr")),
+      btn("שמור בספרייה", "ghost", async () => { const r = await api("host_launch", { code: g.code, as: "draft" }); if (r.ok) loadGames(); else $("lerr").textContent = "✕ " + errorText(r.error); }),
+      g.status === "ended" ? confirmBtn("מחק", async () => { const r = await api("host_game_delete", { code: g.code }); if (r.ok) loadGames(); }) : ""))) :
+    [h("li", { class: "muted" }, "עוד לא הופעלו משחקים.")]));
+}
 
 async function loadGames() {
   const r = await api("host_games");
   if (!r.ok) return;
-  if (!r.games.length) { $("glist").replaceChildren(h("li", { class: "muted" }, "עוד לא נוצרו משחקים.")); return; }
-  $("glist").replaceChildren(...r.games.map((g) => {
-    const open = h("button", { class: "btn sm " + (g.status === "ended" ? "ghost" : ""), type: "button" }, g.status === "ended" ? "צפה בתוצאות" : "פתח בקונסולה");
-    open.addEventListener("click", () => openGameCb(g.code));
-    return h("li", {},
-      h("span", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
-        h("b", {}, g.name), h("span", { class: "ltr muted" }, g.code), h("span", { class: "badge-st " + g.status }, STATUS[g.status] || g.status),
-        h("span", { class: "muted" }, `${g.total} שאלות`)),
-      open);
-  }));
+  games = r.games;
+  renderGames();
 }
 
-async function createGame(e) {
-  e.preventDefault();
-  $("gerr").textContent = "";
+function editGame(g) {
+  editingGame = g?.code || null;
+  picked = g ? [...g.question_ids] : [];
+  $("gname_in").value = g?.name || "";
+  $("gformTitle").textContent = g ? "עריכת משחק שמור" : "משחק חדש לספרייה";
+  $("gerr").textContent = ""; $("gok").textContent = "";
+  $("gform").classList.remove("hidden");
+  renderPick();
+  $("gform").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("gname_in").focus({ preventScroll: true });
+}
+
+async function saveGame(andLaunch) {
+  $("gerr").textContent = ""; $("gok").textContent = "";
   const name = $("gname_in").value.trim();
   if (!name) { $("gerr").textContent = "✕ " + errorText("game_name_empty"); return; }
   if (!picked.length) { $("gerr").textContent = "✕ " + errorText("game_questions_bad"); return; }
-  $("createGame").disabled = true;
-  const r = await api("host_create_game", { name, question_ids: picked });
-  $("createGame").disabled = false;
+  const r = editingGame
+    ? await api("host_game_update", { code: editingGame, name, question_ids: picked })
+    : await api("host_create_game", { name, question_ids: picked, save: true });
   if (!r.ok) { $("gerr").textContent = "✕ " + errorText(r.error); return; }
-  picked = [];
-  $("gname_in").value = "";
-  openGameCb(r.code);
+  editingGame = r.code;
+  $("gformTitle").textContent = "עריכת משחק שמור";
+  $("gok").textContent = "✓ נשמר בספרייה";
+  await loadGames();
+  if (andLaunch) await launch(r.code, "gerr");
 }
 
 export function initGames(hostApi, onOpen) {
   api = hostApi;
   openGameCb = onOpen;
-  $("gform").addEventListener("submit", createGame);
+  $("gform").addEventListener("submit", (e) => { e.preventDefault(); saveGame(false); });
+  $("saveLaunch").addEventListener("click", () => saveGame(true));
+  $("newGame").addEventListener("click", () => editGame(null));
+  $("cancelGame").addEventListener("click", () => { editingGame = null; $("gform").classList.add("hidden"); });
   $("clearPick").addEventListener("click", () => { picked = []; renderPick(); });
 }
 
 export async function showGames() {
   await loadQuestions();
-  renderPick();
+  if (!$("gform").classList.contains("hidden")) renderPick();
   loadGames();
 }
