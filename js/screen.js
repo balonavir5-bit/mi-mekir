@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m9";
-import { listenToGame, startPolling } from "./realtime.js?v=m9";
-import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m9";
-import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m9";
+import { callApi } from "./api.js?v=m12";
+import { listenToGame, startPolling } from "./realtime.js?v=m12";
+import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m12";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m12";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -49,7 +49,51 @@ function top() {
     h("span", {}, "שאלה ", h("span", { class: "ltr" }, `${state.index + 1}/${state.total}`)), h("span", {}, $("gname").textContent));
 }
 
+let endView = null, endToggle = null;
+addEventListener("click", () => endToggle?.());
+addEventListener("keydown", (e) => { if (e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight") endToggle?.(); });
+
+// פודיום: מקום שני משמאל, ראשון באמצע (הכי גבוה, עם גביע), שלישי מימין.
+function podium(top) {
+  const first = top.filter((p) => p.rank === 1);
+  const spot = (p, place) => p
+    ? h("div", { class: `pod pod${place}` },
+        place === 1 ? h("div", { class: "trophy", "aria-hidden": "true" }, TROPHY()) : "",
+        avatarTile(p.nickname, p.av, { size: place === 1 ? 120 : 92 }),
+        h("p", { class: "pod-name" }, p.nickname),
+        h("p", { class: "pod-score" }, h("span", { class: "ltr" }, fmt(p.score)), " נק׳"),
+        h("div", { class: "pod-block" }, h("span", { class: "ltr" }, String(p.rank))))
+    : h("div", { class: `pod pod${place} empty` });
+  const [a, b, c] = top;
+  return h("div", { class: "podium-wrap" },
+    h("p", { class: "champ-title" }, first.length > 1 ? "אלופי הערב!" : "אלוף הערב!"),
+    h("div", { class: "podium" }, spot(b, 2), spot(a, 1), spot(c, 3)));
+}
+
+// אלופים נוספים: שלושה כרטיסים. כרטיס בלי זוכה לא מוצג.
+function awardsView(aw) {
+  if (!aw) return null;
+  const cards = [
+    ["bets", "🎯", "מלך ההימורים", (v) => `${v} הימורים נכונים`],
+    ["bonus", "⚡", "הכי מהיר", (v) => `${fmt(v)} נקודות בונוס מהירות`],
+    ["yes", "👍", 'מלך ה"כן"', (v, n) => `${n > 1 ? "ענו" : "ענה"} "כן" ${v} פעמים`],
+  ].filter(([k]) => aw[k]).map(([k, icon, title, line], i) => {
+    const a = aw[k];
+    return h("div", { class: `award c${[2, 1, 0][i]}`, style: `--d:${0.2 + i * 0.35}s` },
+      h("div", { class: "award-icon", "aria-hidden": "true" }, icon),
+      h("p", { class: "award-title" }, title),
+      h("div", { style: "display:flex;gap:10px;justify-content:center" }, a.players.map((p) => avatarTile(p.nickname, p.av, { size: a.players.length > 1 ? 64 : 88 }))),
+      h("p", { class: "award-name" }, a.players.map((p) => p.nickname).join(" & ") + (a.more ? ` ועוד ${a.more}` : "")),
+      h("p", { class: "award-line" }, line(a.value, a.players.length)));
+  });
+  if (!cards.length) return null;
+  return h("div", { style: "display:grid;gap:clamp(18px,4vh,40px);justify-items:center;width:100%" },
+    h("h1", { class: "brand", style: "font-size:clamp(44px,6.5vw,84px);text-shadow:0 6px 0 var(--mag);text-align:center" }, "אלופים נוספים"),
+    h("div", { class: "awards" }, cards));
+}
+
 async function render() {
+  endToggle = null;
   const s = state;
   const box = $("round");
   if (ring) { ring.stop?.(); ring = null; }
@@ -62,30 +106,32 @@ async function render() {
   box.classList.remove("hidden");
 
   if (s.status === "ended") {
-    // אלוף הערב: זרקורים, גביע, שם הזוכה וקונפטי. אחר כך הדירוג הסופי.
+    // סיום: פודיום של שלושת הראשונים עם גביע למקום הראשון, ואחריו מסך "אלופים נוספים".
+    // לחיצה על המסך (או מקש רווח) עוברת בין שני המסכים.
     setBg("truth");
     const top = s.top || [];
-    const champs = top.filter((p) => p.rank === 1);
-    if (!champs.length || !champs[0].score) {
+    if (!top.length || !top[0].score) {
       box.append(h("div", { style: "text-align:center;display:grid;gap:22px;justify-items:center;max-width:900px;margin:0 auto;width:100%" },
         h("h1", { class: "brand", style: "font-size:clamp(52px,8vw,100px);text-shadow:0 6px 0 var(--mag)" }, "המשחק נגמר!"),
         top.length ? leaderboard(top, { big: true }) : ""));
       return;
     }
-    const names = champs.map((p) => p.nickname).join(" & ");
-    const hero = h("div", { class: "champ" },
-      h("div", { class: "trophy", "aria-hidden": "true" }, TROPHY()),
-      h("p", { class: "champ-title" }, champs.length > 1 ? "אלופי הערב!" : "אלוף הערב!"),
-      h("div", { style: "display:flex;gap:14px;justify-content:center" }, champs.slice(0, 3).map((p) => avatarTile(p.nickname, p.av, { size: 120 }))),
-      h("p", { class: "champ-name" }, names),
-      h("p", { class: "champ-score" }, h("span", { class: "ltr" }, fmt(champs[0].score)), " נקודות"));
-    const rest = h("div", { class: "hidden", style: "width:100%;max-width:820px;margin:0 auto" }, leaderboard(top, { big: false }));
-    box.append(hero, rest);
+    const pod = podium(top);
+    const awards = awardsView(s.awards);
+    box.append(pod);
     confetti(140);
-    await wait(3500);
-    if (!box.contains(hero)) return;
-    confetti(80);
-    rest.classList.remove("hidden"); rest.classList.add("rise");
+    if (!awards) return;
+    const show = (which) => {
+      if (!box.isConnected || state !== s) return;
+      endView = which;
+      box.replaceChildren(which === "awards" ? awards : pod);
+      box.classList.remove("screen-in"); void box.offsetWidth; box.classList.add("screen-in");
+      if (which === "awards") confetti(60);
+    };
+    endToggle = () => show(endView === "awards" ? "podium" : "awards");
+    endView = "podium";
+    await wait(10000);
+    if (endView === "podium" && state === s) show("awards");
     return;
   }
 
@@ -123,8 +169,7 @@ async function render() {
     s.ranges.forEach((r, i) => opts.append(h("div", { class: `opt c${i}`, style: "font-size:clamp(26px,3.4vw,44px);cursor:default" }, shape(i), rangeWithUnit(r))));
     box.append(
       h("span", { class: "tag", style: "justify-self:center;background:var(--mag);color:var(--deep)" }, live ? "שלב 2 · הימור" : "ההימורים ננעלו!"),
-      questionBox(q),
-      h("h1", { style: "font-size:clamp(32px,4.6vw,58px);text-align:center;line-height:1.2" }, betPrompt(q), live ? " תהמרו עכשיו!" : ""),
+      ...betHead(q, { h1Style: "font-size:clamp(32px,4.6vw,58px);text-align:center;line-height:1.2", suffix: live ? " תהמרו עכשיו!" : "" }),
       betHint(q, s.players_n),
       opts,
       h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
@@ -176,10 +221,12 @@ async function render() {
       return;
     }
     const max = Math.max(1, ...s.bets);
-    const bars = h("div", { class: "bars" });
-    s.bets.forEach((v, i) => bars.append(h("div", { class: `bar c${i}`, style: `--h:${Math.max(3, Math.round((v / max) * 85))}%;--d:${i * 0.12}s` }, h("b", { class: "ltr" }, String(v)))));
-    const legend = h("div", { class: "legend" });
-    s.ranges.forEach((r, i) => legend.append(h("span", {}, h("i", { class: `c${i}`, style: "background:none;display:inline-flex" }, shape(i)), h("span", { class: "ltr" }, rangeLabel(r)))));
+    const cols = `--n:${s.bets.length}`;
+    const bars = h("div", { class: "bars", style: cols });
+    s.bets.forEach((v, i) => bars.append(h("div", { class: `bar c${i}`, style: `--h:${Math.max(3, Math.round((v / max) * 85))}%;--d:${i * 0.12}s` },
+      h("b", { class: "rwu" }, h("span", { class: "ltr" }, String(v)), " ", h("span", { class: "unit" }, v === 1 ? "מהמר" : "מהמרים")))));
+    const legend = h("div", { class: "legend", style: cols });
+    s.ranges.forEach((r, i) => legend.append(h("span", {}, h("i", { class: `c${i}`, style: "background:none;display:inline-flex" }, shape(i)), rangeWithUnit(r))));
     legend.querySelectorAll("i").forEach((el, i) => (el.style.color = ["var(--mag)", "var(--sun)", "var(--teal)", "var(--orange)"][i]));
     box.append(
       h("div", { style: "text-align:center;display:grid;gap:8px" },

@@ -191,6 +191,33 @@ function isCorrectAnswer(q, answer) {
   return q.type === "knowledge" ? answer === q.correct_option : answer === 0; // 0 = "כן"
 }
 
+// אלופים נוספים בסוף המשחק: הכי הרבה הימורים נכונים, הכי הרבה בונוס מהירות, והכי הרבה "כן".
+// בשוויון מוצגים כל השווים (עד 3). פרס שאף אחד לא זכה בו (0) לא מוצג.
+async function computeAwards(game) {
+  const players = await listPlayers(game.id, "id,nickname,rounds,correct_count");
+  const ids = (game.question_ids || []).map(String);
+  const { data: qs } = ids.length ? await db("GET", `questions?id=in.(${ids.join(",")})&select=id,type`) : { data: [] };
+  const typeOf = new Map((qs || []).map((q) => [q.id, q.type]));
+  const stats = players.map((p) => {
+    let bets = 0, bonus = 0, yes = 0;
+    ids.forEach((id, i) => {
+      const e = p.rounds?.[qKey(i)];
+      if (!e) return;
+      if (e.correct) bets++;
+      bonus += e.bonus || 0;
+      if (typeOf.get(id) === "yes_no" && e.answer === 0) yes++;
+    });
+    return { nickname: p.nickname, av: avOf(p), bets, bonus, yes };
+  });
+  const best = (field) => {
+    const max = Math.max(0, ...stats.map((x) => x[field]));
+    if (!max) return null;
+    const who = stats.filter((x) => x[field] === max);
+    return { value: max, players: who.slice(0, 3).map((x) => ({ nickname: x.nickname, av: x.av })), more: Math.max(0, who.length - 3) };
+  };
+  return { bets: best("bets"), bonus: best("bonus"), yes: best("yes") };
+}
+
 // המידע הציבורי בלבד. לעולם לא כולל תשובה של שחקן מסוים או את התשובה הנכונה לפני החשיפה.
 function publicView(game, q, extra = {}) {
   const p = phaseAt(game.phase);
@@ -215,6 +242,7 @@ function publicView(game, q, extra = {}) {
   if (p >= phaseAt("betting")) { view.ranges = round.ranges; view.players_n = round.n ?? null; }
   if (p >= phaseAt("reveal_bets")) view.bets = round.bets;
   if (p >= phaseAt("leaderboard") || game.status === "ended") view.top = round.top || [];
+  if (game.status === "ended") view.awards = round.awards || null;
   if (p >= phaseAt("reveal_truth")) {
     view.truth = round.truth;
     view.correct_range = round.correct_range;
@@ -732,8 +760,9 @@ const actions = {
       next = await transition(game, "reveal_truth", { phase: "leaderboard" });
     } else if (to === "next" && (game.phase === "leaderboard" || game.phase === "reveal_truth")) {
       const last = game.current_index + 1 >= (game.question_ids || []).length;
+      const awards = last ? await computeAwards(game) : null;
       const { data } = await db("PATCH", `games?id=eq.${game.id}&phase=eq.${game.phase}&current_index=eq.${game.current_index}`,
-        last ? { status: "ended", ended_at: nowIso(), phase_ends_at: null }
+        last ? { status: "ended", ended_at: nowIso(), phase_ends_at: null, current_round: { ...(game.current_round || {}), awards } }
              : { current_index: game.current_index + 1, phase: "question_ready", current_round: {}, phase_ends_at: null },
         "return=representation");
       if (data?.[0]) next = { ...game, ...data[0] };
@@ -851,7 +880,7 @@ const actions = {
     const ranked = rankPlayers(players.map((p) => ({ ...p, total_score: p.total_score || 0, correct_count: p.correct_count || 0, total_bet_ms: p.total_bet_ms || 0 })));
     const top = ranked.slice(0, 4).map((p) => ({ nickname: p.nickname, av: avOf(p), score: p.total_score, rank: p.rank, prev_rank: p.prev_rank ?? null }));
     const { data } = await db("PATCH", `games?id=eq.${game.id}&status=in.(lobby,live)`,
-      { status: "ended", ended_at: nowIso(), phase_ends_at: null, current_round: { ...(game.current_round || {}), top, of: ranked.length } }, "return=representation");
+      { status: "ended", ended_at: nowIso(), phase_ends_at: null, current_round: { ...(game.current_round || {}), top, of: ranked.length, awards: await computeAwards(game) } }, "return=representation");
     const next = data?.[0] ? { ...game, ...data[0] } : await getGame(code);
     await announce(next, null);
     return { ok: true, state: publicView(next, null) };

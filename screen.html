@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m9">
+<link rel="stylesheet" href="css/base.css?v=m12">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <title>מי באמת מכיר את הקהל? · מסך הקהל</title>
@@ -17,8 +17,8 @@
 
   <section id="lobby" class="hidden screen-in" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,340px);gap:clamp(24px,5vw,64px);align-items:center">
     <div style="display:grid;gap:14px">
-      <p class="muted" id="gname" style="font:700 20px Rubik"></p>
-      <h1 class="brand" style="font-size:clamp(44px,7vw,88px);text-shadow:0 6px 0 var(--mag)">ברוכים הבאים!</h1>
+      <p class="muted" style="font:700 clamp(18px,2vw,26px) Rubik">ברוכים הבאים!</p>
+      <h1 class="brand" id="gname" style="font-size:clamp(36px,5.6vw,76px);line-height:1.1;text-shadow:0 6px 0 var(--mag)"></h1>
       <p style="font:700 clamp(18px,2.2vw,26px) Rubik">סרקו את הקוד, או היכנסו לאתר והקלידו:</p>
       <p class="ltr" id="code" style="font:900 clamp(56px,9vw,120px)/1 Rubik;color:var(--sun);text-align:right"></p>
       <p style="font:800 clamp(22px,2.6vw,32px) Rubik"><span id="count" class="ltr">0</span> מחוברים</p>
@@ -34,6 +34,6 @@
     <p class="muted" style="font-size:22px"><span id="count2" class="ltr"></span> שחקנים במשחק</p>
   </section>
 </main>
-<script type="module" src="js/screen.js?v=m9"></script>
+<script type="module" src="js/screen.js?v=m12"></script>
 </body>
 </html>

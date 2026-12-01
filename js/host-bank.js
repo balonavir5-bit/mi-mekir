@@ -1,5 +1,5 @@
-import { errorText, avatar } from "./ui.js?v=m9";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m9";
+import { errorText, avatar } from "./ui.js?v=m12";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m12";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);

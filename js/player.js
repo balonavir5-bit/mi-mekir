@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m9";
-import { listenToGame, startPolling } from "./realtime.js?v=m9";
-import { bump, errorText, codeFromUrl, avatarTile } from "./ui.js?v=m9";
-import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m9";
+import { callApi } from "./api.js?v=m12";
+import { listenToGame, startPolling } from "./realtime.js?v=m12";
+import { bump, errorText, codeFromUrl, avatarTile } from "./ui.js?v=m12";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m12";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -180,7 +180,7 @@ function render() {
       b.addEventListener("click", () => choose("bet", i, b));
       box.append(b);
     });
-    play.append(h("span", { class: "tag" }, "שלב 2 · הימור"), questionBox(q), h("h1", { style: "font-size:26px;line-height:1.25" }, betPrompt(q)),
+    play.append(h("span", { class: "tag" }, "שלב 2 · הימור"), ...betHead(q, { h1Style: "font-size:26px;line-height:1.25" }),
       betHint(q, state.players_n), ring, box);
     return;
   }

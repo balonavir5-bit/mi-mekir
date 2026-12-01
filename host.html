@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m9">
+<link rel="stylesheet" href="css/base.css?v=m12">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -86,7 +86,10 @@
         <div id="talk" class="talk hidden" aria-live="polite">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
             <span class="lbl" style="margin:0">💬 חומר לשיחה <span class="tag" style="background:var(--mag);color:var(--deep)">רק למנחה</span></span>
-            <button class="btn ghost sm" id="talkAgain" type="button">↻ נסח מחדש</button>
+            <span style="display:inline-flex;gap:8px">
+              <button class="btn ghost sm" id="talkAgain" type="button">↻ נסח מחדש</button>
+              <button class="btn ghost sm" id="talkMin" type="button" aria-expanded="true">▴ מזער</button>
+            </span>
           </div>
           <div id="talkLines" style="display:grid;gap:8px"></div>
         </div>
@@ -279,6 +282,6 @@
 
 <dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
 
-<script type="module" src="js/host.js?v=m9"></script>
+<script type="module" src="js/host.js?v=m12"></script>
 </body>
 </html>

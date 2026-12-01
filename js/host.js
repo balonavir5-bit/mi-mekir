@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m9";
-import { listenToGame, startPolling } from "./realtime.js?v=m9";
-import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m9";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m9";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m9";
-import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m9";
+import { callApi } from "./api.js?v=m12";
+import { listenToGame, startPolling } from "./realtime.js?v=m12";
+import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m12";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m12";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m12";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m12";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -209,6 +209,17 @@ async function loadTalk(force = false) {
   }
 }
 $("talkAgain").addEventListener("click", () => loadTalk(true));
+
+// מזעור "חומר לשיחה": נשמר בדפדפן, כך שנשאר ממוזער גם בשאלות הבאות.
+function setTalkMin(min) {
+  $("talk").classList.toggle("min", min);
+  $("talkMin").textContent = min ? "▾ הצג" : "▴ מזער";
+  $("talkMin").setAttribute("aria-expanded", String(!min));
+  $("talkAgain").classList.toggle("hidden", min);
+  try { localStorage.setItem("mmk:talkMin", min ? "1" : ""); } catch {}
+}
+$("talkMin").addEventListener("click", () => setTalkMin(!$("talk").classList.contains("min")));
+setTalkMin(!!localStorage.getItem("mmk:talkMin"));
 
 function render() {
   const s = state;
