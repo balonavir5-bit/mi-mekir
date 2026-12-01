@@ -242,7 +242,7 @@ function publicView(game, q, extra = {}) {
   if (p >= phaseAt("betting")) { view.ranges = round.ranges; view.players_n = round.n ?? null; }
   if (p >= phaseAt("reveal_bets")) view.bets = round.bets;
   if (p >= phaseAt("leaderboard") || game.status === "ended") view.top = round.top || [];
-  if (game.status === "ended") view.awards = round.awards || null;
+  if (game.status === "ended") { view.awards = round.awards || null; view.show_awards = !!round.show_awards; }
   if (p >= phaseAt("reveal_truth")) {
     view.truth = round.truth;
     view.correct_range = round.correct_range;
@@ -662,10 +662,32 @@ const actions = {
   },
 
   // ניקוי היסטוריה: מוחק את כל ההפעלות (וכל נתוני השחקנים שלהן), חוץ מהמשחק שפתוח עכשיו בקונסולה. לא נוגע בספרייה ובמאגר.
+  // שומרים רק משחק פעיל (Lobby או חי) שפתוח בקונסולה. משחק שהסתיים נמחק גם אם הוא פתוח.
   async host_clear_history({ keep }) {
     const k = cleanCode(keep);
-    const { data } = await db("DELETE", `games?status=in.(lobby,live,ended)${k.length === 6 ? `&code=neq.${k}` : ""}&select=id`, undefined, "return=representation");
-    return { ok: true, deleted: (data || []).length };
+    let kept = null;
+    if (k.length === 6) {
+      const { data: g } = await db("GET", `games?code=eq.${k}&select=code,status&limit=1`);
+      if (g?.[0] && (g[0].status === "lobby" || g[0].status === "live")) kept = k;
+    }
+    const { status, data } = await db("DELETE", `games?status=in.(lobby,live,ended)${kept ? `&code=neq.${kept}` : ""}&select=id`, undefined, "return=representation");
+    // 409 = המסד סירב למחוק (למשל קישור מטבלה אחרת). לא מדווחים "הצלחה" במקרה כזה.
+    if (status === 409) { console.error("clear_history", JSON.stringify(data)); throw new ApiError("clear_failed", 409); }
+    const { data: left } = await db("GET", `games?status=in.(lobby,live,ended)&select=id`);
+    return { ok: true, deleted: Array.isArray(data) ? data.length : 0, left: (left || []).length, kept };
+  },
+
+  // מסך "אלופים נוספים" במסך הקהל: מוצג רק כשהמנחה לוחץ. show=false חוזר לפודיום.
+  async host_show_awards({ code, show }) {
+    const game = await getGame(code);
+    if (game.status !== "ended") throw new ApiError("game_not_ended", 409);
+    let round = game.current_round || {};
+    // משחק שהסתיים לפני העדכון: מחשבים את האלופים עכשיו.
+    if (!round.awards) round = { ...round, awards: await computeAwards(game) };
+    const { data } = await db("PATCH", `games?id=eq.${game.id}`, { current_round: { ...round, show_awards: show !== false } }, "return=representation");
+    const next = data?.[0] ? { ...game, ...data[0] } : game;
+    await announce(next, null);
+    return { ok: true, state: publicView(next, null) };
   },
 
   // מחיקה: משחק שמור בספרייה, או הפעלה שהסתיימה (יחד עם נתוני השחקנים שלה).

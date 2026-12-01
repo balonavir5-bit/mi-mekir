@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m12";
-import { listenToGame, startPolling } from "./realtime.js?v=m12";
-import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m12";
-import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m12";
+import { callApi } from "./api.js?v=m13";
+import { listenToGame, startPolling } from "./realtime.js?v=m13";
+import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m13";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m13";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -49,10 +49,6 @@ function top() {
     h("span", {}, "שאלה ", h("span", { class: "ltr" }, `${state.index + 1}/${state.total}`)), h("span", {}, $("gname").textContent));
 }
 
-let endView = null, endToggle = null;
-addEventListener("click", () => endToggle?.());
-addEventListener("keydown", (e) => { if (e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight") endToggle?.(); });
-
 // פודיום: מקום שני משמאל, ראשון באמצע (הכי גבוה, עם גביע), שלישי מימין.
 function podium(top) {
   const first = top.filter((p) => p.rank === 1);
@@ -66,7 +62,7 @@ function podium(top) {
     : h("div", { class: `pod pod${place} empty` });
   const [a, b, c] = top;
   return h("div", { class: "podium-wrap" },
-    h("p", { class: "champ-title" }, first.length > 1 ? "אלופי הערב!" : "אלוף הערב!"),
+    h("p", { class: "champ-title" }, "אלופי המשחק"),
     h("div", { class: "podium" }, spot(b, 2), spot(a, 1), spot(c, 3)));
 }
 
@@ -93,7 +89,6 @@ function awardsView(aw) {
 }
 
 async function render() {
-  endToggle = null;
   const s = state;
   const box = $("round");
   if (ring) { ring.stop?.(); ring = null; }
@@ -116,22 +111,10 @@ async function render() {
         top.length ? leaderboard(top, { big: true }) : ""));
       return;
     }
-    const pod = podium(top);
-    const awards = awardsView(s.awards);
-    box.append(pod);
-    confetti(140);
-    if (!awards) return;
-    const show = (which) => {
-      if (!box.isConnected || state !== s) return;
-      endView = which;
-      box.replaceChildren(which === "awards" ? awards : pod);
-      box.classList.remove("screen-in"); void box.offsetWidth; box.classList.add("screen-in");
-      if (which === "awards") confetti(60);
-    };
-    endToggle = () => show(endView === "awards" ? "podium" : "awards");
-    endView = "podium";
-    await wait(10000);
-    if (endView === "podium" && state === s) show("awards");
+    // "אלופים נוספים" מוצג רק אחרי לחיצה של המנחה בקונסולה.
+    const awards = s.show_awards ? awardsView(s.awards) : null;
+    box.append(awards || podium(top));
+    confetti(awards ? 60 : 140);
     return;
   }
 
@@ -269,7 +252,6 @@ async function init() {
   else setState(r.state);
 
   startPolling(async () => {
-    if (state?.status === "ended") return;
     const p = await callApi("public_state", { code });
     if (!p.ok) return;
     if (p.game.status === "lobby") {
@@ -281,7 +263,7 @@ async function init() {
     }
     const s = p.state;
     counts.count = p.count;
-    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index && s.paused === state.paused && s.phase_ends_at === state.phase_ends_at) return;
+    if (state && s.status === state.status && s.phase === state.phase && s.index === state.index && s.paused === state.paused && s.phase_ends_at === state.phase_ends_at && !!s.show_awards === !!state.show_awards) return;
     setState(s);
   });
 

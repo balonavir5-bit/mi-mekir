@@ -1,5 +1,5 @@
-import { CONFIG } from "./config.js?v=m12";
-import { getClient } from "./realtime.js?v=m12";
+import { CONFIG } from "./config.js?v=m13";
+import { getClient } from "./realtime.js?v=m13";
 
 // כניסת מנחה דרך Supabase Auth. הסיסמה נשלחת רק ל-Supabase ולא נשמרת בקוד.
 export async function signIn(email, password) {

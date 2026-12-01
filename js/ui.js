@@ -1,5 +1,5 @@
 // רכיבים משותפים לשלושת הדפים.
-import { avatarSvg, avTile, avFrame } from "./avatars.js?v=m12";
+import { avatarSvg, avTile, avFrame } from "./avatars.js?v=m13";
 
 const AVATAR_COLORS = ["#FF2E88", "#FFC531", "#12C9B5", "#FF7A2F", "#FFF4E2"];
 
@@ -128,6 +128,8 @@ const ERRORS = {
   question_type_bad: "בחרו סוג שאלה.",
   question_options_bad: "בשאלת ידע צריך 2 עד 4 אפשרויות.",
   question_correct_bad: "סמנו את התשובה הנכונה.",
+  clear_failed: "המסד סירב למחוק את ההפעלות. נסו שוב, ואם זה חוזר, ספרו לי.",
+  game_not_ended: "אפשר להציג את האלופים רק אחרי שהמשחק נגמר.",
   question_ranges_bad: "הטווחים צריכים לעלות ברצף, בלי רווחים ובלי חפיפה.",
   question_seconds_bad: "זמן בין 5 ל-60 שניות.",
   question_points_bad: "ניקוד בסיס בין 100 ל-5,000.",

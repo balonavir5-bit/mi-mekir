@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m12";
-import { listenToGame, startPolling } from "./realtime.js?v=m12";
-import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m12";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m12";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m12";
-import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m12";
+import { callApi } from "./api.js?v=m13";
+import { listenToGame, startPolling } from "./realtime.js?v=m13";
+import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m13";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m13";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m13";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m13";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -239,6 +239,9 @@ function render() {
     $("reveal").textContent = "";
     $("clock").textContent = "";
     $("nextBtn").classList.add("hidden");
+    $("awardsBtn").classList.remove("hidden");
+    $("awardsBtn").textContent = s.show_awards ? "🏆 חזרה לפודיום" : "🏅 אלופים נוספים";
+    $("awardsBtn").disabled = false;
     $("lockBtn").classList.add("hidden");
     $("skipBtn").classList.add("hidden");
     $("endBtn").classList.add("hidden");
@@ -248,6 +251,7 @@ function render() {
     return;
   }
 
+  $("awardsBtn").classList.add("hidden");
   $("qtitle").textContent = `שאלה ${s.index + 1} מתוך ${s.total}`;
   $("qtext").textContent = s.question ? s.question.text : (answers?.index === s.index && answers.question ? answers.question.text + " (עוד לא מוצגת לקהל)" : "השאלה תוצג לקהל כשתלחצו על הכפתור.");
   const live = s.phase === "answering" || s.phase === "betting";
@@ -362,6 +366,14 @@ $("nextBtn").addEventListener("click", async () => {
 });
 
 // סיום המשחק בכל שלב, בשתי לחיצות לאישור.
+$("awardsBtn").addEventListener("click", async () => {
+  const b = $("awardsBtn");
+  b.disabled = true;
+  const r = await hostApi("host_show_awards", { code, show: !state?.show_awards });
+  b.disabled = false;
+  if (r.ok) setState(r.state); else alertErr(r.error);
+});
+
 $("endBtn").addEventListener("click", async () => {
   const b = $("endBtn");
   if (b.dataset.armed !== "1") {

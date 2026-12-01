@@ -1,5 +1,5 @@
 // רכיבי משחק משותפים: שעון שרת, טבעת טיימר, טווחים וצורות הימור.
-import { avatarMini } from "./ui.js?v=m12";
+import { avatarMini } from "./ui.js?v=m13";
 
 let offset = 0; // הפרש בין שעון השרת לשעון המכשיר
 export function syncClock(serverNowIso) {
@@ -62,13 +62,12 @@ export function betHint(q, n) {
 }
 
 // ראש מסך ההימור. בלי ניסוח להימור: קופסה עם השאלה המקורית, ומתחתיה כותרת כללית.
-// עם ניסוח להימור: הניסוח בקופסה הבהירה, והשאלה המקורית בכותרת הגדולה (עם "השאלה הייתה:" מעליה).
+// עם ניסוח להימור: השאלה המקורית למעלה בטקסט קטן יותר, ומתחתיה הניסוח בקופסה הבהירה.
 export function betHead(q, { h1Style = "", suffix = "" } = {}) {
   if (!q?.bet_text) return [questionBox(q), h("h1", { style: h1Style }, betPrompt(q), suffix)];
   return [
-    h("div", { class: "qbox" }, h("span", { class: "qbox-t" }, q.bet_text, suffix)),
-    h("div", { style: "display:grid;gap:2px;justify-items:center;text-align:center" },
-      h("span", { class: "qbox-l", style: "opacity:.8" }, "השאלה הייתה:"), h("h1", { style: h1Style }, q.text)),
+    h("div", { class: "qorig" }, h("span", { class: "qbox-l" }, "השאלה הייתה:"), h("span", { class: "qorig-t" }, q.text)),
+    h("div", { class: "qbox bet" }, h("span", { class: "qbox-t" }, q.bet_text, suffix)),
   ];
 }
 

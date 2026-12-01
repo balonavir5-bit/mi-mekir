@@ -1,5 +1,5 @@
-import { errorText, avatar } from "./ui.js?v=m12";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m12";
+import { errorText, avatar } from "./ui.js?v=m13";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m13";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -384,8 +384,10 @@ export function initGames(hostApi, onOpen) {
     clearBtn.dataset.armed = ""; clearBtn.disabled = true;
     const r = await api("host_clear_history", { keep: localStorage.getItem("mmk:host") || "" });
     clearBtn.disabled = false; clearBtn.textContent = "🗑 נקה היסטוריה";
+    $("lerr").style.color = r.ok ? "var(--teal)" : "";
     if (!r.ok) { $("lerr").textContent = "✕ " + errorText(r.error); return; }
-    $("lerr").textContent = "";
+    $("lerr").textContent = `✓ נמחקו ${r.deleted ?? 0} הפעלות.` + (r.kept ? ` ההפעלה ${r.kept} נשארה, כי היא עדיין פתוחה ופעילה בלשונית "משחק חי".` : "");
+    setTimeout(() => { if ($("lerr").style.color) { $("lerr").textContent = ""; $("lerr").style.color = ""; } }, 8000);
     loadGames();
   });
 }
