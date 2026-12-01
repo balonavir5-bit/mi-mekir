@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m8";
-import { listenToGame, startPolling } from "./realtime.js?v=m8";
-import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m8";
-import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m8";
+import { callApi } from "./api.js?v=m9";
+import { listenToGame, startPolling } from "./realtime.js?v=m9";
+import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m9";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m9";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -120,10 +120,12 @@ async function render() {
     setBg(live ? null : "quiet");
     if (live) ring = stateRing(s, lockSoon);
     const opts = h("div", { class: "opts grid2" });
-    s.ranges.forEach((r, i) => opts.append(h("div", { class: `opt c${i}`, style: "font-size:clamp(26px,3.4vw,44px);cursor:default" }, shape(i), h("span", { class: "ltr" }, rangeLabel(r)))));
+    s.ranges.forEach((r, i) => opts.append(h("div", { class: `opt c${i}`, style: "font-size:clamp(26px,3.4vw,44px);cursor:default" }, shape(i), rangeWithUnit(r))));
     box.append(
       h("span", { class: "tag", style: "justify-self:center;background:var(--mag);color:var(--deep)" }, live ? "שלב 2 · הימור" : "ההימורים ננעלו!"),
-      h("h1", { style: "font-size:clamp(32px,4.6vw,58px);text-align:center" }, betPrompt(q), live ? " תהמרו עכשיו!" : ""),
+      questionBox(q),
+      h("h1", { style: "font-size:clamp(32px,4.6vw,58px);text-align:center;line-height:1.2" }, betPrompt(q), live ? " תהמרו עכשיו!" : ""),
+      betHint(q, s.players_n),
       opts,
       h("div", { style: "display:flex;justify-content:center;gap:40px;align-items:center" },
         ring || "", pausedTag(s), h("p", { style: "font:800 clamp(22px,2.6vw,34px) Rubik" }, h("span", { id: "bets", class: "ltr" }, `${counts.bet_count}/${counts.count}`), " הימרו")));
@@ -150,12 +152,12 @@ async function render() {
         h("p", { style: "font:800 clamp(22px,2.6vw,32px) Rubik;color:var(--sun)" }, "התשובה הנכונה"),
         know
           ? h("div", { class: "truth-answer" }, q.options[s.correct_option], " ✓")
-          : h("div", { class: `chip c${s.correct_range} truth-range` }, shape(s.correct_range), h("span", { class: "ltr" }, rangeLabel(cr)), " ✓"));
+          : h("div", { class: `chip c${s.correct_range} truth-range` }, shape(s.correct_range), rangeWithUnit(cr), " ✓"));
       const num = h("span", { class: "truth ltr", style: "font-size:clamp(80px,min(15vw,19vh),170px)" }, "0");
       const count = h("div", { class: "hidden", style: "display:grid;gap:4px;justify-items:center" },
         h("p", { style: "font:700 clamp(22px,2.6vw,32px) Rubik" }, know ? "כמה באמת ענו נכון?" : 'כמה באמת ענו "כן"?'),
         num,
-        know ? h("div", { class: `chip c${s.correct_range}`, style: "font-size:clamp(18px,2vw,26px);padding:8px 20px" }, shape(s.correct_range), "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(cr))) : "");
+        know ? h("div", { class: `chip c${s.correct_range}`, style: "font-size:clamp(18px,2vw,26px);padding:8px 20px" }, shape(s.correct_range), "הטווח הנכון: ", rangeWithUnit(cr)) : "");
       // "מי צדק?": המספר, ומתחתיו הדמויות של מי שצדק.
       const winners = h("div", { class: "hidden" },
         h("p", { style: "font:800 clamp(24px,3vw,38px) Rubik" },

@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m8">
+<link rel="stylesheet" href="css/base.css?v=m9">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -139,6 +139,10 @@
           <div>
             <label class="lbl" for="qtext_in">טקסט השאלה</label>
             <textarea class="field" id="qtext_in" rows="2" maxlength="300" placeholder="לדוגמה: מי כאן ישן פעם לילה שלם על ערסל?"></textarea>
+          </div>
+          <div>
+            <label class="lbl" for="bettext_in">ניסוח להימור (רשות)</label>
+            <input class="field" id="bettext_in" maxlength="120" placeholder='לדוגמה: לכמה מכם יש רק שם אחד? (ריק = "כמה כאן ענו כן?")'>
           </div>
           <div id="knowBox" class="hidden" style="display:grid;gap:8px">
             <span class="lbl">אפשרויות (2 עד 4). סמנו את התשובה הנכונה</span>
@@ -275,6 +279,6 @@
 
 <dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
 
-<script type="module" src="js/host.js?v=m8"></script>
+<script type="module" src="js/host.js?v=m9"></script>
 </body>
 </html>

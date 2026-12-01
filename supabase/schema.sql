@@ -9,6 +9,7 @@ create table if not exists questions (
   options jsonb not null default '["כן","לא"]',
   correct_option int,
   bet_ranges jsonb,
+  bet_text text check (bet_text is null or char_length(bet_text) <= 120),
   answer_seconds int not null default 15,
   bet_seconds int not null default 15,
   base_points int not null default 1000,

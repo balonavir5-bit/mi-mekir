@@ -126,7 +126,7 @@ async function getQuestion(game) {
   if (!id) return null;
   const hit = qCache.get(id);
   if (hit && Date.now() - hit.at < Q_TTL) return hit.q;
-  const { data } = await db("GET", `questions?id=eq.${id}&select=id,text,type,options,correct_option,bet_ranges,answer_seconds,bet_seconds,base_points&limit=1`);
+  const { data } = await db("GET", `questions?id=eq.${id}&select=id,text,type,options,correct_option,bet_ranges,bet_text,answer_seconds,bet_seconds,base_points&limit=1`);
   const q = data?.[0] || null;
   if (q) qCache.set(id, { q, at: Date.now() });
   return q;
@@ -134,10 +134,38 @@ async function getQuestion(game) {
 
 // ---------- חישובים (בקוד, לא במודל) ----------
 
-// ארבעה טווחים בלי חפיפה, מ-0 ועד מספר השחקנים. האחרון פתוח: "X+".
+// טווחים בלי חפיפה שמכסים בדיוק 0 עד n (מספר השחקנים במשחק). עד ארבעה טווחים.
+// עם 3 שחקנים ומעלה: ארבעה טווחים, למשל 6 שחקנים = 0–1, 2–3, 4–5, 6.
+// עם פחות: טווח לכל מספר אפשרי (שחקן אחד = 0, 1), כדי שלא יוצג טווח שאי אפשר להגיע אליו.
 export function autoRanges(n) {
-  const size = Math.max(1, Math.ceil((Math.max(n, 3) + 1) / 4));
-  return [0, 1, 2, 3].map((k) => ({ min: k * size, max: k === 3 ? null : k * size + size - 1 }));
+  const top = Math.max(1, Math.floor(n) || 0);
+  const values = top + 1;
+  const parts = Math.min(4, values);
+  const base = Math.floor(values / parts), extra = values % parts;
+  const out = [];
+  let min = 0;
+  for (let k = 0; k < parts; k++) {
+    const size = base + (k < extra ? 1 : 0);
+    out.push({ min, max: min + size - 1 });
+    min += size;
+  }
+  return out;
+}
+
+// טווחים ידניים מהמאגר נשמרים כמו שהם, כל עוד כל הטווחים אפשריים עם מספר השחקנים במשחק.
+// אם יש טווח שמתחיל מעל מספר השחקנים (למשל "20+" כששיחקו 6), עוברים לטווחים אוטומטיים.
+export function roundRanges(q, n) {
+  const manual = Array.isArray(q?.bet_ranges) && q.bet_ranges.length === 4 ? q.bet_ranges : null;
+  if (manual && manual[3].min <= n) return manual;
+  return autoRanges(n);
+}
+
+// הטווח שבו נמצאת האמת. אם האמת גבוהה מהטווח האחרון, נחשב הטווח האחרון.
+function rangeOf(truth, ranges) {
+  const i = (ranges || []).findIndex((r) => inRange(truth, r));
+  if (i >= 0) return i;
+  const last = (ranges || []).length - 1;
+  return last >= 0 && truth > (ranges[last].max ?? Infinity) ? last : -1;
 }
 
 // בונוס מהירות לפי הטבלה ב-ARCHITECTURE (ל-15 שניות), מותאם באופן יחסי לזמן ההימור של השאלה.
@@ -182,9 +210,9 @@ function publicView(game, q, extra = {}) {
     ...extra,
   };
   if (game.status === "live" && q && p >= phaseAt("answering")) {
-    view.question = { text: q.text, type: q.type, options: q.options };
+    view.question = { text: q.text, type: q.type, options: q.options, bet_text: q.bet_text || null };
   }
-  if (p >= phaseAt("betting")) view.ranges = round.ranges;
+  if (p >= phaseAt("betting")) { view.ranges = round.ranges; view.players_n = round.n ?? null; }
   if (p >= phaseAt("reveal_bets")) view.bets = round.bets;
   if (p >= phaseAt("leaderboard") || game.status === "ended") view.top = round.top || [];
   if (p >= phaseAt("reveal_truth")) {
@@ -293,7 +321,7 @@ const needsHost = (body) => !PUBLIC_ACTIONS.has(body.action) && !(body.action ==
 
 // ---------- בדיקת שאלה לפני שמירה ----------
 
-const QUESTION_FIELDS = "id,text,type,options,correct_option,bet_ranges,answer_seconds,bet_seconds,base_points,created_at,updated_at";
+const QUESTION_FIELDS = "id,text,type,options,correct_option,bet_ranges,bet_text,answer_seconds,bet_seconds,base_points,created_at,updated_at";
 const clampInt = (v, min, max, code) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw new ApiError(code);
@@ -326,8 +354,10 @@ export function validateQuestion(q) {
       if (bet_ranges[i].max < bet_ranges[i].min || bet_ranges[i + 1].min !== bet_ranges[i].max + 1) throw new ApiError("question_ranges_bad");
     }
   }
+  // ניסוח רשות לכותרת ההימור, למשל "לכמה מכם יש רק שם אחד?". ריק = הכותרת הרגילה.
+  const bet_text = cleanText(q.bet_text, 120) || null;
   return {
-    text, type, options, correct_option, bet_ranges,
+    text, type, options, correct_option, bet_ranges, bet_text,
     answer_seconds: clampInt(q.answer_seconds ?? 15, 5, 60, "question_seconds_bad"),
     bet_seconds: clampInt(q.bet_seconds ?? 15, 5, 60, "question_seconds_bad"),
     base_points: clampInt(q.base_points ?? 1000, 100, 5000, "question_points_bad"),
@@ -372,14 +402,14 @@ async function fillVirtual(game, q, field) {
   let correctRange = -1;
   if (field === "bet") {
     const truth = all.filter((p) => { const a = p.rounds?.[k]?.answer; return a !== undefined && a !== null && isCorrectAnswer(q, a); }).length;
-    correctRange = (game.current_round?.ranges || []).findIndex((r) => inRange(truth, r));
+    correctRange = rangeOf(truth, game.current_round?.ranges);
   }
   const rows = virt.map((p) => {
     let opt;
     if (field === "answer") {
       opt = q.type === "knowledge" ? (Math.random() < 0.55 ? q.correct_option : rnd(0, q.options.length - 1)) : rnd(0, 1);
     } else {
-      opt = correctRange >= 0 && Math.random() < 0.4 ? correctRange : rnd(0, 3);
+      opt = correctRange >= 0 && Math.random() < 0.4 ? correctRange : rnd(0, Math.max(0, (game.current_round?.ranges || [0]).length - 1));
     }
     const ms = rnd(800, Math.max(1000, durMs - 1000));
     const entry = { ...(p.rounds?.[k] || {}), [field]: opt, [`${field}_at`]: nowIso(), [`${field}_ms`]: ms };
@@ -506,7 +536,7 @@ function talkingInput(q, round, rows) {
     answers: q.options.map((label, i) => ({ option: label, count: answers[i] })),
     ...(q.type === "knowledge" ? { correct_option: q.options[q.correct_option] } : {}),
     truth: round.truth,
-    bets: (round.ranges || []).map((r, i) => ({ range: r.max === null ? `${r.min}+` : `${r.min}-${r.max}`, count: round.bets?.[i] ?? 0 })),
+    bets: (round.ranges || []).map((r, i) => ({ range: r.max === null ? `${r.min}+` : r.min === r.max ? `${r.min}` : `${r.min}-${r.max}`, count: round.bets?.[i] ?? 0 })),
     correct_range: round.ranges?.[round.correct_range] ? (round.ranges[round.correct_range].max === null ? `${round.ranges[round.correct_range].min}+` : `${round.ranges[round.correct_range].min}-${round.ranges[round.correct_range].max}`) : null,
     winners: round.winners,
   };
@@ -671,24 +701,26 @@ const actions = {
         phase_ends_at: new Date(now + q.answer_seconds * 1000).toISOString(), current_round: {}, paused_remaining_ms: null,
       });
     } else if (to === "betting" && game.phase === "answering_ended") {
-      const ranges = Array.isArray(q.bet_ranges) && q.bet_ranges.length === 4 ? q.bet_ranges : autoRanges(game.player_count_at_start || 0);
+      // הטווחים נקבעים לפי מספר השחקנים שבמשחק ברגע פתיחת ההימור, בכל שאלה מחדש.
+      const n = (await listPlayers(game.id, "id")).length;
+      const ranges = roundRanges(q, n);
       next = await transition(game, "answering_ended", {
         phase: "betting", phase_started_at: new Date(now).toISOString(),
         phase_ends_at: new Date(now + q.bet_seconds * 1000).toISOString(), paused_remaining_ms: null,
-        current_round: { ...game.current_round, ranges },
+        current_round: { ...game.current_round, ranges, n },
       });
     } else if (to === "reveal_bets" && game.phase === "betting_ended") {
       const players = await listPlayers(game.id, "id,rounds");
       const k = qKey(game.current_index);
-      const bets = [0, 0, 0, 0];
-      for (const p of players) { const b = p.rounds?.[k]?.bet; if (b !== undefined && b !== null) bets[b]++; }
+      const bets = (game.current_round.ranges || [0, 0, 0, 0]).map(() => 0);
+      for (const p of players) { const b = p.rounds?.[k]?.bet; if (b !== undefined && b !== null && b < bets.length) bets[b]++; }
       next = await transition(game, "betting_ended", { phase: "reveal_bets", phase_ends_at: null, current_round: { ...game.current_round, bets } });
     } else if (to === "reveal_truth" && game.phase === "reveal_bets") {
       const players = await listPlayers(game.id, SCORE_FIELDS);
       const k = qKey(game.current_index);
       const truth = players.filter((p) => { const a = p.rounds?.[k]?.answer; return a !== undefined && a !== null && isCorrectAnswer(q, a); }).length;
       const ranges = game.current_round.ranges;
-      const correct_range = ranges.findIndex((r) => inRange(truth, r));
+      const correct_range = rangeOf(truth, ranges);
       const won = players.filter((p) => p.rounds?.[k]?.bet === correct_range)
         .sort((a, b) => (a.rounds[k].bet_ms ?? 0) - (b.rounds[k].bet_ms ?? 0));
       const winners = won.length;
@@ -961,7 +993,7 @@ async function submit(code, token, field, phase, option) {
   if (!paused && now > Date.parse(game.phase_ends_at)) throw new ApiError("time_up", 409);
 
   const q = await getQuestion(game);
-  const max = field === "bet" ? 4 : (q.options || []).length;
+  const max = field === "bet" ? (game.current_round?.ranges || []).length || 4 : (q.options || []).length;
   const opt = Number(option);
   if (!Number.isInteger(opt) || opt < 0 || opt >= max) throw new ApiError("bad_option");
 

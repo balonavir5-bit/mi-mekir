@@ -1,5 +1,5 @@
 // רכיבים משותפים לשלושת הדפים.
-import { avatarSvg, avTile, avFrame } from "./avatars.js?v=m8";
+import { avatarSvg, avTile, avFrame } from "./avatars.js?v=m9";
 
 const AVATAR_COLORS = ["#FF2E88", "#FFC531", "#12C9B5", "#FF7A2F", "#FFF4E2"];
 

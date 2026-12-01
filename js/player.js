@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m8";
-import { listenToGame, startPolling } from "./realtime.js?v=m8";
-import { bump, errorText, codeFromUrl, avatarTile } from "./ui.js?v=m8";
-import { h, shape, rangeLabel, betPrompt, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m8";
+import { callApi } from "./api.js?v=m9";
+import { listenToGame, startPolling } from "./realtime.js?v=m9";
+import { bump, errorText, codeFromUrl, avatarTile } from "./ui.js?v=m9";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m9";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -176,11 +176,12 @@ function render() {
     ring.classList.add("ring-sun");
     const box = h("div", { class: "opts" });
     state.ranges.forEach((r, i) => {
-      const b = h("button", { class: `opt c${i}`, type: "button" }, shape(i), h("span", { class: "ltr" }, rangeLabel(r)));
+      const b = h("button", { class: `opt c${i}`, type: "button" }, shape(i), rangeWithUnit(r));
       b.addEventListener("click", () => choose("bet", i, b));
       box.append(b);
     });
-    play.append(h("span", { class: "tag" }, "שלב 2 · הימור"), h("h1", { style: "font-size:28px" }, betPrompt(q)), ring, box);
+    play.append(h("span", { class: "tag" }, "שלב 2 · הימור"), questionBox(q), h("h1", { style: "font-size:26px;line-height:1.25" }, betPrompt(q)),
+      betHint(q, state.players_n), ring, box);
     return;
   }
 
@@ -211,7 +212,7 @@ function render() {
       tile(right ? STAR_SVG : EYE_SVG, right ? "var(--sun)" : "var(--lav)"),
       h("h1", { class: "brand", style: "font-size:44px" }, right ? "צדקתם!" : "לא הפעם"),
       h("p", { style: "font:800 18px Rubik" }, "התשובה: ", h("span", { class: "ltr" }, String(state.truth)), " · ",
-        h("span", { class: `chip c${state.correct_range}` }, shape(state.correct_range), h("span", { class: "ltr" }, rangeLabel(cr))))];
+        h("span", { class: `chip c${state.correct_range}` }, shape(state.correct_range), rangeWithUnit(cr)))];
     if (right) {
       const card = h("div", { class: "score-card" },
         h("div", { class: "row" }, h("span", {}, "הימור נכון"), h("span", { class: "ltr" }, "+" + fmt(rd.base))),
@@ -244,7 +245,7 @@ function renderBetLocked() {
   const r = state.ranges[mine.bet];
   const play = $("play");
   play.append(h("div", { style: "height:30px" }), tile(LOCK_SVG, "var(--sun)", "shake"), h("h1", { style: "font-size:28px" }, "ההימור ננעל!"),
-    h("div", { class: `chip c${mine.bet}`, style: "font-size:22px;padding:10px 22px" }, shape(mine.bet), h("span", { class: "ltr" }, rangeLabel(r))),
+    h("div", { class: `chip c${mine.bet}`, style: "font-size:22px;padding:10px 22px" }, shape(mine.bet), rangeWithUnit(r)),
     h("p", { class: "muted" }, "הסתכלו על המסך הגדול. החשיפה מתחילה…"));
 }
 

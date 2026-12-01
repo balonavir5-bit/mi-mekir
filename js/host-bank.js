@@ -1,5 +1,5 @@
-import { errorText, avatar } from "./ui.js?v=m8";
-import { h, shape, rangeLabel } from "./game-ui.js?v=m8";
+import { errorText, avatar } from "./ui.js?v=m9";
+import { h, shape, rangeLabel } from "./game-ui.js?v=m9";
 
 // מאגר שאלות ויצירת משחק. hostApi מגיע מהקונסולה (עם טוקן המנחה).
 const $ = (id) => document.getElementById(id);
@@ -96,6 +96,7 @@ function edit(q) {
   document.querySelector(`input[name="qtype"][value="${q?.type || "yes_no"}"]`).checked = true;
   document.querySelector(`input[name="rmode"][value="${q?.bet_ranges ? "manual" : "auto"}"]`).checked = true;
   $("qtext_in").value = q?.text || "";
+  $("bettext_in").value = q?.bet_text || "";
   optRows(q?.type === "knowledge" ? q.options : ["", ""], q?.correct_option ?? 0);
   rangeRows(q?.bet_ranges);
   $("ansSec").value = q?.answer_seconds ?? 15;
@@ -110,7 +111,7 @@ function edit(q) {
 function readForm() {
   const type = typeVal();
   const q = {
-    id: editing || undefined, type, text: $("qtext_in").value,
+    id: editing || undefined, type, text: $("qtext_in").value, bet_text: $("bettext_in").value,
     answer_seconds: Number($("ansSec").value), bet_seconds: Number($("betSec").value), base_points: Number($("pts").value),
     bet_ranges: rmodeVal() === "manual" ? readRanges() : null,
   };

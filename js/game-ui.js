@@ -1,5 +1,5 @@
 // רכיבי משחק משותפים: שעון שרת, טבעת טיימר, טווחים וצורות הימור.
-import { avatarMini } from "./ui.js?v=m8";
+import { avatarMini } from "./ui.js?v=m9";
 
 let offset = 0; // הפרש בין שעון השרת לשעון המכשיר
 export function syncClock(serverNowIso) {
@@ -40,8 +40,31 @@ export function shape(i) {
 
 export const rangeLabel = (r) => (r.max === null ? `${r.min}+` : r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`);
 
+// מילת היחידה ליד הטווח: "1 שחקן", "2–3 שחקנים".
+export const rangeUnit = (r) => (r.min === 1 && r.max === 1 ? "שחקן" : "שחקנים");
+
+// טווח עם מילת יחידה: המספרים משמאל לימין, והמילה בעברית לידם.
+export function rangeWithUnit(r) {
+  return h("span", { class: "rwu" }, h("span", { class: "ltr" }, rangeLabel(r)), " ", h("span", { class: "unit" }, rangeUnit(r)));
+}
+
+// כותרת ההימור: הניסוח מהמאגר אם יש, אחרת כותרת כללית.
 export function betPrompt(q) {
+  if (q?.bet_text) return q.bet_text;
   return q?.type === "knowledge" ? "כמה כאן ענו נכון?" : 'כמה כאן ענו "כן"?';
+}
+
+// שורת ההסבר מתחת לכותרת: מה בדיוק מהמרים, ומתוך כמה שחקנים.
+export function betHint(q, n) {
+  const what = q?.type === "knowledge" ? "ענו נכון" : 'ענו "כן"';
+  return h("p", { class: "bet-hint" }, `בחרו כמה שחקנים לדעתכם ${what}`,
+    n ? h("span", { class: "of" }, " · מתוך ", h("b", { class: "ltr" }, String(n)), " שחקנים") : "");
+}
+
+// תזכורת לשאלה המקורית, כדי שיהיה ברור על מה מהמרים.
+export function questionBox(q) {
+  if (!q?.text) return "";
+  return h("div", { class: "qbox" }, h("span", { class: "qbox-l" }, "השאלה הייתה:"), h("span", { class: "qbox-t" }, q.text));
 }
 
 // טבעת טיימר שמתרוקנת. בחמש השניות האחרונות הופכת לכתום ופועמת.
