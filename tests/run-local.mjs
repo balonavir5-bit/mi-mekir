@@ -182,6 +182,20 @@ await part(t, "הצטרפות והחלפה בו-זמנית: אין דמויות 
   t.eq(worst, 0, "20 משחקים × 20 שחקנים שנכנסים יחד ו-10 שמחליפים יחד: אף דמות לא תפוסה פעמיים");
 });
 
+await part(t, "שחקן ממשחק אחר", async () => {
+  const g1 = await call("host_create_game", { name: "א1", question_ids: ctx.qids }, host);
+  const g2 = await call("host_create_game", { name: "א2", question_ids: ctx.qids }, host);
+  const p1 = await call("join", { code: g1.code, nickname: "זר" });
+  await call("join", { code: g2.code, nickname: "מקומי" });
+  await call("host_start", { code: g2.code }, host);
+  await call("host_phase", { code: g2.code, to: "answering" }, host);
+  t.eq((await call("submit_answer", { code: g2.code, token: p1.token, option: 0 })).error, "player_not_found", "טוקן ממשחק אחר לא יכול לענות");
+  t.eq((await call("rejoin", { code: g2.code, token: p1.token })).error, "player_not_found", "טוקן ממשחק אחר לא נכנס");
+  const r = await call("submit_answer", { code: g2.code, token: p1.token, option: 0 });
+  t.ok(r._status === 404, "וגם מחזיר 404");
+  await call("host_end", { code: g1.code }, host); await call("host_end", { code: g2.code }, host);
+});
+
 await part(t, "סיום מוקדם", async () => {
   const g = await call("host_create_game", { name: "קצר", question_ids: ctx.qids }, host);
   const a = await call("join", { code: g.code, nickname: "א" });

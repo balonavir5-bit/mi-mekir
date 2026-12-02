@@ -2,11 +2,11 @@
 // מודד כמה זמן לוקחת כל לחיצה, האם כל המסכים קיבלו כל עדכון, והאם Supabase ניתק מישהו.
 // יוצר משחק בדיקה ו-2 שאלות עם 🧪, ומוחק אותם בסוף. לא נוגע במשחקים שלכם.
 //
-// הפעלה מתיקיית המשחק:   node tests/load-test.mjs
+// הפעלה מתיקיית המשחק:   node --use-system-ca tests/load-test.mjs   (או: npm run test:load)
 // מספר שחקנים אחר (עד 50):  PLAYERS=50 node tests/load-test.mjs
 // צריך Node.js 22 ומעלה.
 
-import { createInterface } from "node:readline/promises";
+import { hostLogin } from "./login.mjs";
 import { CONFIG as FILE_CONFIG } from "../js/config.js";
 
 const CONFIG = {
@@ -28,10 +28,13 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pct = (arr, p) => { if (!arr.length) return 0; const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
 const sec = (ms) => (ms / 1000).toFixed(2);
 
-const stats = {}; // action -> { times: [], errors: {} }
-function record(action, ms, error) {
-  const s = (stats[action] ||= { times: [], errors: {} });
+const stats = {}; // action -> { times: [], server: [], errors: {} }
+const dbCalls = []; // זמן ממוצע לקריאה אחת מ-Vercel ל-Supabase
+let vercelId = "";
+function record(action, ms, error, t) {
+  const s = (stats[action] ||= { times: [], server: [], errors: {} });
   if (error) s.errors[error] = (s.errors[error] || 0) + 1; else s.times.push(ms);
+  if (t) { s.server.push(t.ms); if (t.calls) dbCalls.push(t.db / t.calls); }
 }
 
 let accessToken = null;
@@ -45,10 +48,11 @@ async function call(action, data = {}, { host = false } = {}) {
       body: JSON.stringify({ action, ...data }),
     });
     out = await r.json().catch(() => ({ ok: false, error: `http_${r.status}` }));
+    vercelId ||= r.headers.get("x-vercel-id") || "";
   } catch {
     out = { ok: false, error: "network" };
   }
-  record(action, performance.now() - t0, out.ok ? null : out.error || "unknown");
+  record(action, performance.now() - t0, out.ok ? null : out.error || "unknown", out._t);
   return out;
 }
 
@@ -97,14 +101,7 @@ class RtClient {
 }
 
 // ---------- כניסה ----------
-async function ask(q) { const rl = createInterface({ input: process.stdin, output: process.stdout }); const a = await rl.question(q); rl.close(); return a.trim(); }
-const email = process.env.HOST_EMAIL || await ask("אימייל של המנחה: ");
-const password = process.env.HOST_PASSWORD || await ask("סיסמה: ");
-const login = await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-  method: "POST", headers: { apikey: CONFIG.SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }),
-}).then((r) => r.json()).catch(() => ({}));
-if (!login.access_token) { console.log("❌ הכניסה נכשלה. בדקו את האימייל והסיסמה."); process.exit(2); }
-accessToken = login.access_token;
+accessToken = await hostLogin(CONFIG);
 const host = { host: true };
 
 console.log(`\nבדיקת עומס: ${N} טלפונים + מסך קהל + קונסולה, מול ${CONFIG.API_URL}\n`);
@@ -193,14 +190,15 @@ try {
   // ---------- תוצאות ----------
   const names = { join: "הצטרפות", rejoin: "בדיקת מצב (טלפון)", public_state: "בדיקת מצב (מסך)", submit_answer: "שליחת תשובה", submit_bet: "שליחת הימור", my_result: "קבלת תוצאה", host_phase: "לחיצת מנחה", host_lock: "נעילה", host_start: "התחלה" };
   console.log("\n" + "=".repeat(60));
-  console.log("זמני תגובה של השרת (שניות)              חציון   95%    הכי איטי  שגיאות");
-  let totalErr = 0, worst95 = 0;
+  console.log("זמני תגובה (שניות)            סה״כ: חציון   95%  הכי איטי │ בתוך השרת: חציון   95% │ שגיאות");
+  let totalErr = 0, worst95 = 0, worstServer95 = 0;
   for (const [a, label] of Object.entries(names)) {
     const s = stats[a]; if (!s) continue;
     const errs = Object.entries(s.errors).map(([e, n]) => `${e}×${n}`).join(", ");
     totalErr += Object.values(s.errors).reduce((x, y) => x + y, 0);
-    if (a !== "host_phase") worst95 = Math.max(worst95, pct(s.times, 95));
-    console.log(`  ${label.padEnd(36)} ${sec(pct(s.times, 50)).padStart(5)}  ${sec(pct(s.times, 95)).padStart(5)}  ${sec(Math.max(0, ...s.times)).padStart(7)}   ${errs || "0"}`);
+    if (a !== "host_phase") { worst95 = Math.max(worst95, pct(s.times, 95)); worstServer95 = Math.max(worstServer95, pct(s.server, 95)); }
+    const srv = s.server.length ? `${sec(pct(s.server, 50)).padStart(5)} ${sec(pct(s.server, 95)).padStart(5)}` : "    ?     ?";
+    console.log(`  ${label.padEnd(26)} ${sec(pct(s.times, 50)).padStart(5)} ${sec(pct(s.times, 95)).padStart(5)} ${sec(Math.max(0, ...s.times)).padStart(7)}  │            ${srv} │ ${errs || "0"}`);
   }
 
   // עדכוני מסך: כמה מכשירים קיבלו כל שלב, ותוך כמה זמן
@@ -226,11 +224,22 @@ try {
   console.log(`תקלות זמן אמת: ${rtProblems.length}`);
   for (const p of [...new Set(rtProblems)].slice(0, 10)) console.log("  • " + p);
 
+  // אבחון: איפה הזמן הולך
+  const perCall = dbCalls.length ? pct(dbCalls, 50) : null;
+  const region = vercelId.split("::").slice(-2, -1)[0] || "?";
+  console.log(`\nאזור הפונקציה ב-Vercel: ${region}`);
+  if (perCall !== null) console.log(`קריאה אחת מ-Vercel ל-Supabase: בערך ${Math.round(perCall)} אלפיות שנייה (חציון)`);
+  if (!stats.submit_answer?.server.length) console.log("⚠ השרת לא מחזיר מדידת זמן. כנראה הקוד החדש של api/game.js עוד לא עלה ל-Vercel.");
+
   // שורה תחתונה
   const problems = [];
   if (joinedOk.length < N) problems.push(`רק ${joinedOk.length} מתוך ${N} הצליחו להצטרף`);
   if (totalErr) problems.push(`${totalErr} קריאות לשרת נכשלו`);
-  if (worst95 > 3000) problems.push(`95% מהלחיצות לקחו עד ${sec(worst95)} שניות (איטי)`);
+  if (worst95 > 3000) {
+    problems.push(`95% מהלחיצות לקחו עד ${sec(worst95)} שניות (איטי)`);
+    if (worstServer95 && worstServer95 < worst95 / 2) problems.push(`אבל בתוך השרת הן לקחו רק עד ${sec(worstServer95)} שניות. העיכוב בדרך בין המחשב הזה לשרת (אנטי-וירוס או אינטרנט ביתי), לא בשרת. טלפונים אמיתיים מתחברים ישירות`);
+  }
+  if (perCall !== null && perCall > 40) problems.push(`כל קריאה מ-Vercel ל-Supabase לוקחת כ-${Math.round(perCall)} אלפיות שנייה. כנראה הם באזורים שונים בעולם. כדאי לכוון את Function Region ב-Vercel לאזור של Supabase (ראו SETUP.md, "מהירות")`);
   if (worstCover < 1) problems.push(`יש שלב שרק ${Math.round(worstCover * 100)}% מהמכשירים קיבלו בזמן אמת (השאר יתעדכנו מהבדיקה כל כמה שניות)`);
   if (rtProblems.length) problems.push(`${rtProblems.length} תקלות בחיבורי זמן אמת`);
   if (dup) problems.push(`${dup} דמויות כפולות`);

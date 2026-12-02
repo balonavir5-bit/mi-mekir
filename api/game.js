@@ -3,6 +3,10 @@
 // SUPABASE_URL, SUPABASE_SECRET_KEY, ALLOWED_ORIGIN, HOST_USER_ID, GEMINI_API_KEY (ואופציונלי GEMINI_MODEL)
 
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+// מדידת זמן לכל בקשה: כמה קריאות ל-Supabase היו וכמה זמן לקחו. חוזר בתשובה כ-_t (לבדיקת העומס).
+const timing = new AsyncLocalStorage();
 
 const MAX_BODY_CHARS = 8000;
 const MAX_PLAYERS = 50;
@@ -39,12 +43,15 @@ function secretHeaders(extra = {}) {
 
 // קריאה ל-Supabase REST עם המפתח הסודי. מחזירה { status, data }.
 async function db(method, path, body, prefer) {
+  const t0 = Date.now();
   const r = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
     method,
     headers: secretHeaders(prefer ? { Prefer: prefer } : {}),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await r.text();
+  const tm = timing.getStore();
+  if (tm) { tm.calls++; tm.db += Date.now() - t0; }
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!r.ok && r.status !== 409) {
@@ -142,11 +149,26 @@ async function listPlayers(gameId, fields = "id,nickname,joined_at") {
   return data || [];
 }
 
+const PLAYER_FIELDS = "id,game_id,nickname,rounds,total_score,correct_count,rank,prev_rank";
+
 async function getPlayer(game, token) {
   const hash = sha256(String(token || ""));
-  const { data } = await db("GET", `players?game_id=eq.${game.id}&token_hash=eq.${hash}&select=id,nickname,rounds,total_score,correct_count,rank,prev_rank&limit=1`);
+  const { data } = await db("GET", `players?game_id=eq.${game.id}&token_hash=eq.${hash}&select=${PLAYER_FIELDS}&limit=1`);
   if (!data?.length) throw new ApiError("player_not_found", 404);
   return data[0];
+}
+
+// המשחק והשחקן בבת אחת (שתי קריאות במקביל, במקום אחת אחרי השנייה). הטוקן ייחודי, ובודקים שהשחקן שייך למשחק.
+async function getGameAndPlayer(code, token, { required = true } = {}) {
+  const hash = sha256(String(token || ""));
+  const [game, res] = await Promise.all([
+    getGame(code),
+    db("GET", `players?token_hash=eq.${hash}&select=${PLAYER_FIELDS}&limit=1`),
+  ]);
+  const me = res.data?.[0];
+  const mine = me && me.game_id === game.id ? me : null;
+  if (!mine && required) throw new ApiError("player_not_found", 404);
+  return { game, me: mine };
 }
 
 // מטמון קצר לשאלות: בזמן משחק אותה שאלה נקראת שוב ושוב, וכך חוסכים קריאה למסד בכל לחיצה.
@@ -961,13 +983,15 @@ const actions = {
     const game = await getGame(code);
     if (game.status === "draft") throw new ApiError("game_not_found", 404);
     // הדמויות נחוצות רק בהמתנה; בזמן המשחק לא מושכים את כל ה-rounds בכל רענון.
-    const players = await listPlayers(game.id, game.status === "lobby" ? "id,nickname,joined_at,rounds" : "id,nickname,joined_at");
-    const q = await getQuestion(game);
+    const live = game.status === "live";
+    const [players, q, answered, bet_count] = await Promise.all([
+      listPlayers(game.id, game.status === "lobby" ? "id,nickname,joined_at,rounds" : "id,nickname,joined_at"),
+      getQuestion(game),
+      live ? countSubmitted(game, "answer") : null,
+      live ? countSubmitted(game, "bet") : null,
+    ]);
     const extra = { count: players.length };
-    if (game.status === "live") {
-      extra.answered = await countSubmitted(game, "answer");
-      extra.bet_count = await countSubmitted(game, "bet");
-    }
+    if (live) { extra.answered = answered; extra.bet_count = bet_count; }
     return {
       ok: true,
       game: { name: game.name, code: game.code, status: game.status },
@@ -1032,22 +1056,20 @@ const actions = {
   },
 
   async rejoin({ code, token }) {
-    const game = await getGame(code);
-    const me = await getPlayer(game, token);
-    const players = await listPlayers(game.id);
+    const { game, me } = await getGameAndPlayer(code, token);
+    const [players, q] = await Promise.all([listPlayers(game.id, "id"), getQuestion(game)]);
     const mine = me.rounds?.[qKey(game.current_index)] || {};
     return {
       ok: true, nickname: me.nickname, av: avOf(me), swapped: !!me.rounds?.av_swapped, original: !Number.isInteger(me.rounds?.av_orig) || avOf(me) === me.rounds.av_orig, score: me.total_score || 0, rank: me.rank ?? null,
       game: { name: game.name, code: game.code, status: game.status }, count: players.length,
-      state: publicView(game, await getQuestion(game)),
+      state: publicView(game, q),
       mine: { answer: mine.answer ?? null, bet: mine.bet ?? null },
     };
   },
 
   // התוצאה האישית של השחקן בסבב הנוכחי. זמינה רק אחרי חשיפת האמת.
   async my_result({ code, token }) {
-    const game = await getGame(code);
-    const me = await getPlayer(game, token);
+    const { game, me } = await getGameAndPlayer(code, token);
     const open = game.status === "ended" || phaseAt(game.phase) >= phaseAt("reveal_truth");
     const e = open ? me.rounds?.[qKey(game.current_index)] : null;
     return {
@@ -1068,25 +1090,25 @@ const actions = {
 
 // שמירת תשובה או הימור: פעם אחת בלבד, רק בשלב הנכון ורק לפני זמן הסיום של השרת.
 async function submit(code, token, field, phase, option) {
-  const game = await getGame(code);
+  const { game, me } = await getGameAndPlayer(code, token, { required: false });
   if (game.status !== "live" || game.phase !== phase) throw new ApiError("phase_closed", 409);
   const now = Date.now();
   const paused = game.paused_remaining_ms !== null && game.paused_remaining_ms !== undefined;
   if (!paused && now > Date.parse(game.phase_ends_at)) throw new ApiError("time_up", 409);
 
-  const q = await getQuestion(game);
+  const q = field === "answer" ? await getQuestion(game) : null;
   const max = field === "bet" ? (game.current_round?.ranges || []).length || 4 : (q.options || []).length;
   const opt = Number(option);
   if (!Number.isInteger(opt) || opt < 0 || opt >= max) throw new ApiError("bad_option");
+  if (!me) throw new ApiError("player_not_found", 404);
 
-  const me = await getPlayer(game, token);
   const k = qKey(game.current_index);
   if (me.rounds?.[k]?.[field] !== undefined && me.rounds?.[k]?.[field] !== null) return { ok: true, already: true, option: me.rounds[k][field] };
 
   const entry = { ...(me.rounds?.[k] || {}), [field]: opt, [`${field}_at`]: new Date(now).toISOString(), [`${field}_ms`]: now - Date.parse(game.phase_started_at) };
   const rounds = { ...(me.rounds || {}), [k]: entry };
   // עדכון מותנה: רק אם השדה עדיין ריק. לחיצה כפולה לא תיכתב פעמיים.
-  const { data } = await db("PATCH", `players?id=eq.${me.id}&rounds->${k}->>${field}=is.null`, { rounds }, "return=representation");
+  const { data } = await db("PATCH", `players?id=eq.${me.id}&rounds->${k}->>${field}=is.null&select=id`, { rounds }, "return=representation");
   if (!data?.length) return { ok: true, already: true };
 
   const n = await countSubmitted(game, field);
@@ -1112,9 +1134,13 @@ export default async function handler(req, res) {
   const fn = Object.hasOwn(actions, body.action) ? actions[body.action] : null;
   if (!fn) return send(res, 400, { ok: false, error: "unknown_action" });
 
+  const tm = { calls: 0, db: 0, t0: Date.now() };
   try {
-    if (needsHost(body)) await requireHost(req);
-    return send(res, 200, await fn(body));
+    return await timing.run(tm, async () => {
+      if (needsHost(body)) await requireHost(req);
+      const out = await fn(body);
+      return send(res, 200, { ...out, _t: { ms: Date.now() - tm.t0, db: tm.db, calls: tm.calls } });
+    });
   } catch (e) {
     if (e instanceof ApiError) return send(res, e.status, { ok: false, error: e.code });
     console.error(body.action, e);
