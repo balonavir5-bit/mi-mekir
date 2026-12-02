@@ -14,23 +14,12 @@ let seq = 0;           // מונה רינדור: חשיפה ישנה שעוד ר
 let soundKey = null;   // השלב האחרון שניגן צליל, כדי לא לנגן שוב באותו שלב
 let tickTimer = null;  // ספירה לאחור קולית ב-5 השניות האחרונות
 
-// צלילים: המנחה מפעיל ומכבה מהקונסולה. הדפדפן מאפשר צליל רק אחרי לחיצה על המסך,
-// לכן עד הלחיצה הראשונה מוצג כפתור צהוב. אחריו רק אייקון קטן שמראה את המצב.
-function soundBtn() {
-  const b = $("sound");
-  if (!b) return;
-  if (isMuted()) { b.textContent = "🔇"; b.title = "הצלילים כבויים (אפשר להפעיל בקונסולת המנחה)"; b.classList.remove("ask"); }
-  else if (!isReady()) { b.textContent = "🔈 לחצו להפעלת צלילים"; b.classList.add("ask"); }
-  else { b.textContent = "🔊"; b.title = "הצלילים פועלים (אפשר לכבות בקונסולת המנחה)"; b.classList.remove("ask"); }
-}
-function setSound(on) { setMuted(on === false); soundBtn(); }
-function wakeAudio() { if (!isReady()) { unlock(); setTimeout(soundBtn, 300); } }
+// צלילים: המנחה מפעיל ומכבה מהקונסולה. הדפדפן מאפשר צליל רק אחרי לחיצה או מקש על המסך,
+// לכן הלחיצה הראשונה על מסך הקהל (או מקש כלשהו, למשל F11 למסך מלא) מפעילה את הצלילים בשקט.
+function setSound(on) { setMuted(on === false); }
+function wakeAudio() { if (!isReady()) unlock(); }
 addEventListener("pointerdown", wakeAudio);
 addEventListener("keydown", wakeAudio);
-document.addEventListener("DOMContentLoaded", () => {
-  soundBtn();
-  $("sound")?.addEventListener("click", (e) => e.stopPropagation()); // לא להחליף בין פודיום לאלופים
-});
 
 const PHASE_SOUND = { question_ready: "whoosh", answering: "question", answering_ended: "lock", betting: "bet", betting_ended: "lock", reveal_bets: "bars", leaderboard: "leaders" };
 

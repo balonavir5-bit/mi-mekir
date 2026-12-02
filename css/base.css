@@ -347,7 +347,3 @@ dialog#qdialog .card{border:3px solid var(--sun)}
 .qbox.bet .qbox-t{font-size:24px}
 .stage .qbox.bet .qbox-t{font-size:clamp(28px,3.4vw,46px);line-height:1.2}
 
-/* כפתור הצלילים במסך הקהל: בולט עד שמפעילים, ואז אייקון קטן בפינה */
-.sound-btn{position:fixed;bottom:14px;left:14px;z-index:50;border:0;border-radius:99px;cursor:pointer;background:rgba(255,255,255,.08);color:var(--cream);font:800 20px "Rubik";padding:8px 12px;opacity:.55;transition:opacity .2s}
-.sound-btn:hover{opacity:1}
-.sound-btn.ask{background:var(--sun);color:var(--deep);opacity:1;font-size:18px;padding:10px 18px;box-shadow:0 4px 0 rgba(0,0,0,.3)}
