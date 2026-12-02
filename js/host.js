@@ -304,8 +304,24 @@ function render() {
   showStats();
 }
 
+// כפתור הצלילים של מסך הקהל
+let soundOn = true;
+function showSound(on) {
+  soundOn = on !== false;
+  $("soundBtn").textContent = soundOn ? "🔊 צלילים: פועלים" : "🔇 צלילים: כבויים";
+  $("soundBtn").setAttribute("aria-pressed", String(soundOn));
+}
+$("soundBtn").addEventListener("click", async () => {
+  const b = $("soundBtn");
+  b.disabled = true;
+  const r = await hostApi("host_sound", { code, on: !soundOn });
+  b.disabled = false;
+  if (r.ok) showSound(r.sound); else alertErr(r.error);
+});
+
 function setState(s) {
   syncClock(s.server_now);
+  if (s.sound !== undefined) showSound(s.sound);
   if (state && s.index !== state.index) { counts.answered = 0; counts.bet_count = 0; }
   if (s.answered !== undefined) counts.answered = s.answered;
   if (s.bet_count !== undefined) counts.bet_count = s.bet_count;
@@ -333,6 +349,7 @@ export async function openGame(gameCode, { quiet = false } = {}) {
   $("gcode").textContent = code;
   $("liveTag").textContent = `${r.game.name} · ${code}`;
   $("openScreen").href = `screen.html?code=${code}`;
+  showSound(r.state?.sound);
   $("count").textContent = r.count;
   $("avs").replaceChildren();
   renderLobby($("avs"), r.players, { pop: false, full: true });

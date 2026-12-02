@@ -2,7 +2,7 @@ import { callApi } from "./api.js?v=m15";
 import { listenToGame, startPolling } from "./realtime.js?v=m15";
 import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m15";
 import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt, remainingMs } from "./game-ui.js?v=m15";
-import { unlock, isReady, isMuted, setMuted, play } from "./sfx.js?v=m16";
+import { unlock, isReady, isMuted, setMuted, play } from "./sfx.js?v=m18";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -14,33 +14,22 @@ let seq = 0;           // מונה רינדור: חשיפה ישנה שעוד ר
 let soundKey = null;   // השלב האחרון שניגן צליל, כדי לא לנגן שוב באותו שלב
 let tickTimer = null;  // ספירה לאחור קולית ב-5 השניות האחרונות
 
-// צלילים: הדפדפן מאפשר צליל רק אחרי לחיצה או מקש. הכפתור בפינה מפעיל ומשתיק.
+// צלילים: המנחה מפעיל ומכבה מהקונסולה. הדפדפן מאפשר צליל רק אחרי לחיצה על המסך,
+// לכן עד הלחיצה הראשונה מוצג כפתור צהוב. אחריו רק אייקון קטן שמראה את המצב.
 function soundBtn() {
   const b = $("sound");
   if (!b) return;
-  if (!isReady()) { b.textContent = "🔈 לחצו להפעלת צלילים"; b.classList.add("ask"); }
-  else { b.textContent = isMuted() ? "🔇" : "🔊"; b.classList.remove("ask"); b.title = isMuted() ? "הפעלת צלילים (M)" : "השתקה (M)"; }
+  if (isMuted()) { b.textContent = "🔇"; b.title = "הצלילים כבויים (אפשר להפעיל בקונסולת המנחה)"; b.classList.remove("ask"); }
+  else if (!isReady()) { b.textContent = "🔈 לחצו להפעלת צלילים"; b.classList.add("ask"); }
+  else { b.textContent = "🔊"; b.title = "הצלילים פועלים (אפשר לכבות בקונסולת המנחה)"; b.classList.remove("ask"); }
 }
-let justUnlocked = false;
-function wakeAudio() {
-  if (isReady()) return;
-  unlock(); justUnlocked = true;
-  setTimeout(() => { justUnlocked = false; soundBtn(); }, 300);
-}
+function setSound(on) { setMuted(on === false); soundBtn(); }
+function wakeAudio() { if (!isReady()) { unlock(); setTimeout(soundBtn, 300); } }
 addEventListener("pointerdown", wakeAudio);
-addEventListener("keydown", (e) => {
-  const was = isReady();
-  wakeAudio();
-  if (was && (e.key === "m" || e.key === "M" || e.key === "צ")) { setMuted(!isMuted()); soundBtn(); }
-});
+addEventListener("keydown", wakeAudio);
 document.addEventListener("DOMContentLoaded", () => {
   soundBtn();
-  // הלחיצה הראשונה רק מפעילה צלילים. לחיצות אחריה משתיקות ומחזירות.
-  $("sound")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (!justUnlocked && isReady()) setMuted(!isMuted());
-    soundBtn();
-  });
+  $("sound")?.addEventListener("click", (e) => e.stopPropagation()); // לא להחליף בין פודיום לאלופים
 });
 
 const PHASE_SOUND = { question_ready: "whoosh", answering: "question", answering_ended: "lock", betting: "bet", betting_ended: "lock", reveal_bets: "bars", leaderboard: "leaders" };
@@ -300,6 +289,7 @@ async function render() {
 
 function setState(s) {
   syncClock(s.server_now);
+  if (s.sound !== undefined) setSound(s.sound);
   if (s.answered !== undefined) counts.answered = s.answered;
   if (s.bet_count !== undefined) counts.bet_count = s.bet_count;
   if (s.index !== state?.index) { counts.answered = s.answered ?? 0; counts.bet_count = s.bet_count ?? 0; }
@@ -325,15 +315,17 @@ async function init() {
   counts.count = r.count;
   renderLobby($("avs"), r.players, { pop: false, full: true });
   renderQr(new URL(`index.html?code=${r.game.code}`, location.href).href);
-  // כתובת האתר בלי https:// ובלי index.html, למי שלא מצליח לסרוק.
-  $("siteUrl").textContent = (location.host + location.pathname.replace(/[^/]*$/, "")).replace(/\/$/, "");
+  // כתובת קצרה לאתר, למי שלא מצליח לסרוק.
+  $("siteUrl").textContent = "bit.ly/mi-mekir";
 
+  if (r.state?.sound !== undefined) setSound(r.state.sound);
   if (r.game.status === "lobby") $("lobby").classList.remove("hidden");
   else setState(r.state);
 
   startPolling(async () => {
     const p = await callApi("public_state", { code });
     if (!p.ok) return;
+    if (p.state?.sound !== undefined) setSound(p.state.sound);
     if (p.game.status === "lobby") {
       // גיבוי ל-Realtime: מצטרפים חדשים והחלפות דמות.
       counts.count = p.count;
@@ -348,6 +340,7 @@ async function init() {
   });
 
   listenToGame(code, (event, payload) => {
+    if (event === "sound") setSound(payload.on);
     if (event === "player_joined") {
       play("join");
       counts.count = payload.count;

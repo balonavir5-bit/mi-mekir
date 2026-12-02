@@ -257,6 +257,12 @@ export async function fullGame(t, env) {
     t.eq([aw.yes?.value, aw.yes?.players?.length, aw.yes?.more], [2, 3, 1], "ענו 'כן' הכי הרבה: 4 שחקנים עם 2, מוצגים 3 ו'עוד 1'");
     if (env.local) t.eq(aw.bonus?.value, 1000, "הכי מהיר: 1000 נקודות בונוס");
     t.eq((await state()).show_awards, true, "גם אחרי רענון מסך הקהל רואה את האלופים הנוספים");
+    t.eq((await state()).sound, true, "צלילים פועלים כברירת מחדל");
+    t.eq((await env.call("host_sound", { code: ctx.code, on: false }, host)).sound, false, "המנחה כיבה צלילים");
+    t.eq((await state()).sound, false, "מסך הקהל יודע שהצלילים כבויים");
+    t.eq((await env.call("host_sound", { code: ctx.code, on: false })).ok, false, "בלי מנחה אי אפשר לכבות צלילים");
+    await env.call("host_sound", { code: ctx.code, on: true }, host);
+    t.eq((await state()).sound, true, "המנחה הפעיל צלילים שוב");
     const off = await env.call("host_show_awards", { code: ctx.code, show: false }, host);
     t.eq(off.state?.show_awards, false, "'חזרה לפודיום' מסתיר אותם שוב");
 

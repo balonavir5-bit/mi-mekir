@@ -288,6 +288,7 @@ function publicView(game, q, extra = {}) {
     remaining_ms: game.paused_remaining_ms ?? null,
     server_now: nowIso(),
     demo: !!game.settings?.demo,
+    sound: game.settings?.sound !== false, // צלילים במסך הקהל. המנחה מפעיל ומכבה מהקונסולה.
     ...extra,
   };
   if (game.status === "live" && q && p >= phaseAt("answering")) {
@@ -742,6 +743,15 @@ const actions = {
     const next = data?.[0] ? { ...game, ...data[0] } : game;
     await announce(next, null);
     return { ok: true, state: publicView(next, null) };
+  },
+
+  // צלילים במסך הקהל: המנחה מפעיל ומכבה מהקונסולה. נשמר במשחק, כך שגם מסך שנפתח מחדש יודע.
+  async host_sound({ code, on }) {
+    const game = await getGame(code);
+    const sound = on !== false;
+    await db("PATCH", `games?id=eq.${game.id}`, { settings: { ...(game.settings || {}), sound } });
+    await broadcast(game.code, "sound", { on: sound }, true);
+    return { ok: true, sound };
   },
 
   // מחיקה: משחק שמור בספרייה, או הפעלה שהסתיימה (יחד עם נתוני השחקנים שלה).

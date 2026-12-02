@@ -213,7 +213,7 @@ function render() {
     const cr = state.ranges[state.correct_range];
     const out = [h("div", { style: "height:8px" }),
       tile(right ? STAR_SVG : EYE_SVG, right ? "var(--sun)" : "var(--lav)"),
-      h("h1", { class: "brand", style: "font-size:44px" }, right ? "צדקתם!" : "לא הפעם"),
+      h("h1", { class: "brand", style: "font-size:44px" }, right ? "צדקתם!" : "הפעם לא צדקת"),
       h("p", { style: "font:800 18px Rubik" }, "התשובה: ", h("span", { class: "ltr" }, String(state.truth)), " · ",
         h("span", { class: `chip c${state.correct_range}` }, shape(state.correct_range), rangeWithUnit(cr)))];
     if (right) {
