@@ -1,7 +1,8 @@
 import { callApi } from "./api.js?v=m15";
 import { listenToGame, startPolling } from "./realtime.js?v=m15";
 import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m15";
-import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m15";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt, remainingMs } from "./game-ui.js?v=m15";
+import { unlock, isReady, isMuted, setMuted, play } from "./sfx.js?v=m16";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -9,6 +10,63 @@ let state = null;
 let counts = { count: 0, answered: 0, bet_count: 0 };
 let ring = null;
 let lastIndex = -1;
+let seq = 0;           // מונה רינדור: חשיפה ישנה שעוד רצה לא תנגן צלילים אחרי שהשלב התחלף
+let soundKey = null;   // השלב האחרון שניגן צליל, כדי לא לנגן שוב באותו שלב
+let tickTimer = null;  // ספירה לאחור קולית ב-5 השניות האחרונות
+
+// צלילים: הדפדפן מאפשר צליל רק אחרי לחיצה או מקש. הכפתור בפינה מפעיל ומשתיק.
+function soundBtn() {
+  const b = $("sound");
+  if (!b) return;
+  if (!isReady()) { b.textContent = "🔈 לחצו להפעלת צלילים"; b.classList.add("ask"); }
+  else { b.textContent = isMuted() ? "🔇" : "🔊"; b.classList.remove("ask"); b.title = isMuted() ? "הפעלת צלילים (M)" : "השתקה (M)"; }
+}
+let justUnlocked = false;
+function wakeAudio() {
+  if (isReady()) return;
+  unlock(); justUnlocked = true;
+  setTimeout(() => { justUnlocked = false; soundBtn(); }, 300);
+}
+addEventListener("pointerdown", wakeAudio);
+addEventListener("keydown", (e) => {
+  const was = isReady();
+  wakeAudio();
+  if (was && (e.key === "m" || e.key === "M" || e.key === "צ")) { setMuted(!isMuted()); soundBtn(); }
+});
+document.addEventListener("DOMContentLoaded", () => {
+  soundBtn();
+  // הלחיצה הראשונה רק מפעילה צלילים. לחיצות אחריה משתיקות ומחזירות.
+  $("sound")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!justUnlocked && isReady()) setMuted(!isMuted());
+    soundBtn();
+  });
+});
+
+const PHASE_SOUND = { question_ready: "whoosh", answering: "question", answering_ended: "lock", betting: "bet", betting_ended: "lock", reveal_bets: "bars", leaderboard: "leaders" };
+
+// מנגן את צליל השלב פעם אחת כשהשלב מתחלף. מחזיר true אם זה שלב חדש (ולא הטעינה הראשונה של המסך).
+function phaseSound(s) {
+  const key = `${s.status}|${s.index}|${s.phase}|${!!s.show_awards}`;
+  if (key === soundKey) return false;
+  const first = soundKey === null;
+  soundKey = key;
+  if (first) return false; // אחרי רענון של המסך לא מנגנים את השלב הנוכחי
+  if (s.status === "ended") play(s.show_awards ? "leaders" : "fanfare");
+  else if (PHASE_SOUND[s.phase]) play(PHASE_SOUND[s.phase]);
+  return true;
+}
+
+// טיק בכל שנייה מ-5 עד 1, כל עוד הטיימר רץ ולא מושהה.
+function startTicks(s) {
+  let last = null;
+  tickTimer = setInterval(() => {
+    if (s.paused) return;
+    const sec = Math.ceil(remainingMs(s.phase_ends_at) / 1000);
+    if (sec !== last && sec >= 1 && sec <= 5) play("tick", sec === 1);
+    last = sec;
+  }, 100);
+}
 
 function renderQr(url) {
   if (!window.qrcode) { $("qr").textContent = url; $("qr").style.lineHeight = "1.4"; return; }
@@ -91,7 +149,12 @@ function awardsView(aw) {
 async function render() {
   const s = state;
   const box = $("round");
+  const my = ++seq;
+  const alive = () => my === seq;
   if (ring) { ring.stop?.(); ring = null; }
+  clearInterval(tickTimer);
+  const newPhase = s.status !== "lobby" && phaseSound(s);
+  if ((s.phase === "answering" || s.phase === "betting") && s.status === "live") startTicks(s);
   box.replaceChildren();
   box.classList.remove("screen-in"); void box.offsetWidth; box.classList.add("screen-in");
 
@@ -164,7 +227,7 @@ async function render() {
     setBg(null);
     box.append(h("div", { style: "display:grid;gap:22px;justify-items:center;max-width:900px;margin:0 auto;width:100%" },
       h("span", { class: "tag", style: "background:var(--sun)" }, "אחרי שאלה ", h("span", { class: "ltr" }, String(s.index + 1))),
-      h("h1", { class: "brand", style: "font-size:clamp(44px,6vw,80px)" }, "ארבעת המובילים"),
+      h("h1", { class: "brand", style: "font-size:clamp(44px,6vw,80px)" }, "המובילים האלופים"),
       leaderboard(s.top || [], { big: true })));
     return;
   }
@@ -173,34 +236,49 @@ async function render() {
     const truth = p === "reveal_truth";
     setBg(truth ? "truth" : "quiet");
     if (truth) {
-      // סדר החשיפה: א. התשובה הנכונה בגדול. ב. כמה באמת ענו. ג. כמה שחקנים צדקו.
+      // סדר החשיפה, כל מספר פעם אחת: א. הטווח הנכון בגדול. ב. כמה ענו "כן" (או נכון). ג. כמה שחקנים צדקו.
       const know = q.type === "knowledge";
       const cr = s.ranges[s.correct_range];
-      const answer = h("div", { class: "hidden", style: "display:grid;gap:10px;justify-items:center" },
-        h("p", { style: "font:800 clamp(22px,2.6vw,32px) Rubik;color:var(--sun)" }, "התשובה הנכונה"),
-        know
-          ? h("div", { class: "truth-answer" }, q.options[s.correct_option], " ✓")
-          : h("div", { class: `chip c${s.correct_range} truth-range` }, shape(s.correct_range), rangeWithUnit(cr), " ✓"));
-      const num = h("span", { class: "truth ltr", style: "font-size:clamp(80px,min(15vw,19vh),170px)" }, "0");
-      const count = h("div", { class: "hidden", style: "display:grid;gap:4px;justify-items:center" },
-        h("p", { style: "font:700 clamp(22px,2.6vw,32px) Rubik" }, know ? "כמה באמת ענו נכון?" : 'כמה באמת ענו "כן"?'),
-        num,
-        know ? h("div", { class: `chip c${s.correct_range}`, style: "font-size:clamp(18px,2vw,26px);padding:8px 20px" }, shape(s.correct_range), "הטווח הנכון: ", rangeWithUnit(cr)) : "");
+      const single = cr.max !== null && cr.min === cr.max;
+      const answer = h("div", { class: "hidden", style: "display:grid;gap:12px;justify-items:center" },
+        know ? h("p", { class: "truth-option" }, "התשובה: ", q.options[s.correct_option], " ✓") : "",
+        h("div", { class: `chip c${s.correct_range} truth-range` }, shape(s.correct_range),
+          // טווח של מספר אחד (משחק קטן): אותו מספר הוא גם כמה ענו, אז מציגים אותו פעם אחת בלבד.
+          single
+            ? h("span", {}, h("span", { class: "ltr" }, rangeLabel(cr)), s.truth === 1 ? (know ? " ענה נכון!" : ' ענה "כן"!') : (know ? " ענו נכון!" : ' ענו "כן"!'))
+            : h("span", {}, "הטווח הנכון: ", h("span", { class: "ltr" }, rangeLabel(cr)))));
+      const num = h("span", { class: "ltr" }, "0");
+      const count = h("p", { class: "hidden truth-count" }, num, s.truth === 1 ? (know ? " ענה נכון!" : ' ענה "כן"!') : (know ? " ענו נכון!" : ' ענו "כן"!'));
       // "מי צדק?": המספר, ומתחתיו הדמויות של מי שצדק.
+      const w = s.winners || 0;
       const winners = h("div", { class: "hidden" },
-        h("p", { style: "font:800 clamp(24px,3vw,38px) Rubik" },
-          h("span", { class: "ltr", style: "color:var(--teal)" }, String(s.winners)), s.winners === 1 ? " שחקן צדק!" : " שחקנים צדקו!"),
-        (s.winners_list || []).length ? winnersRow(s.winners_list, s.winners) : "");
+        h("p", { class: "truth-winners" },
+          w === 0 ? "אף אחד לא צדק הפעם"
+            : w === 1 ? "שחקן אחד צדק 🎉"
+            : [h("span", { class: "ltr", style: "color:var(--teal)" }, String(w)), " שחקנים צדקו 🎉"]),
+        (s.winners_list || []).length ? winnersRow(s.winners_list, w) : "");
       box.append(h("p", { style: "text-align:center;font:500 clamp(18px,2vw,24px) Heebo;color:var(--lav)" }, q.text),
         h("div", { style: "text-align:center;display:grid;gap:clamp(14px,3vh,30px);justify-items:center" }, answer, count, winners));
+      // צלילי החשיפה רק כשהשלב חדש, לא כשהמסך מצייר אותו שוב.
+      const sfx = (name, ...a) => newPhase && play(name, ...a);
+      sfx("drumroll", 0.75);
       await wait(700);
+      if (!alive()) return;
       answer.classList.remove("hidden"); answer.classList.add("rise");
+      sfx("reveal");
       await wait(1100);
-      count.classList.remove("hidden"); count.classList.add("rise");
-      await wait(300);
-      await countUp(num, s.truth);
-      await wait(500);
+      if (!alive()) return;
+      if (!single) {
+        count.classList.remove("hidden"); count.classList.add("rise");
+        await wait(300);
+        await countUp(num, s.truth);
+        if (!alive()) return;
+        sfx("pop");
+        await wait(500);
+        if (!alive()) return;
+      }
       winners.classList.remove("hidden"); winners.classList.add("rise");
+      sfx(w ? "cheer" : "aww");
       return;
     }
     const max = Math.max(1, ...s.bets);
@@ -247,6 +325,8 @@ async function init() {
   counts.count = r.count;
   renderLobby($("avs"), r.players, { pop: false, full: true });
   renderQr(new URL(`index.html?code=${r.game.code}`, location.href).href);
+  // כתובת האתר בלי https:// ובלי index.html, למי שלא מצליח לסרוק.
+  $("siteUrl").textContent = (location.host + location.pathname.replace(/[^/]*$/, "")).replace(/\/$/, "");
 
   if (r.game.status === "lobby") $("lobby").classList.remove("hidden");
   else setState(r.state);
@@ -257,7 +337,7 @@ async function init() {
     if (p.game.status === "lobby") {
       // גיבוי ל-Realtime: מצטרפים חדשים והחלפות דמות.
       counts.count = p.count;
-      if ($("count").textContent !== String(p.count)) bump($("count"), p.count);
+      if ($("count").textContent !== String(p.count)) { if (p.count > Number($("count").textContent)) play("join"); bump($("count"), p.count); }
       renderLobby($("avs"), p.players, { full: true });
       return;
     }
@@ -269,12 +349,13 @@ async function init() {
 
   listenToGame(code, (event, payload) => {
     if (event === "player_joined") {
+      play("join");
       counts.count = payload.count;
       bump($("count"), payload.count);
       renderLobby($("avs"), [{ nickname: payload.nickname, av: payload.av ?? null }]);
     }
     if (event === "player_avatar") renderLobby($("avs"), [{ nickname: payload.nickname, av: payload.av }]);
-    if (event === "game_started") { counts.count = payload.count; $("lobby").classList.add("hidden"); }
+    if (event === "game_started") { counts.count = payload.count; $("lobby").classList.add("hidden"); play("start"); }
     if (event === "state") setState(payload);
     if (event === "counts") {
       if (payload.answered !== undefined) { counts.answered = payload.answered; const el = $("ans"); if (el) bump(el, `${counts.answered}/${counts.count}`); }

@@ -77,6 +77,23 @@ const NEXT = {
   reveal_truth: ["leaderboard", "הצג מובילים"],
   leaderboard: ["next", "שאלה הבאה"],
 };
+// שלבי הסבב לפס ההתקדמות. כל שלב במשחק שייך לאחד מהם.
+const STEPS = [
+  ["שאלה", ["question_ready", "answering", "answering_ended"]],
+  ["הימור", ["betting", "betting_ended"]],
+  ["גרף ההימורים", ["reveal_bets"]],
+  ["חשיפת האמת", ["reveal_truth"]],
+  ["מובילים", ["leaderboard"]],
+];
+function renderSteps(phase) {
+  const at = STEPS.findIndex(([, ps]) => ps.includes(phase));
+  const out = [];
+  STEPS.forEach(([name], i) => {
+    if (i) out.push(h("span", { class: "arr" }, "←"));
+    out.push(h("span", { class: `st${i === at ? " now" : i < at ? " done" : ""}` }, i < at ? "✓ " + name : name));
+  });
+  $("steps").replaceChildren(...out);
+}
 const PHASE_NAME = {
   question_ready: "מוכן לשאלה", answering: "עונים", answering_ended: "התשובות ננעלו",
   betting: "מהמרים", betting_ended: "ההימורים ננעלו", reveal_bets: "גרף ההימורים", reveal_truth: "האמת נחשפה", leaderboard: "מובילים",
@@ -223,8 +240,9 @@ setTalkMin(!!localStorage.getItem("mmk:talkMin"));
 
 function render() {
   const s = state;
-  $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : s.status === "lobby" ? "Lobby" : PHASE_NAME[s.phase] || "";
-  $("liveTag").textContent = `${$("gname").textContent} · ${code}${s.demo ? " · Demo" : ""}`;
+  $("phase").textContent = s.status === "ended" ? "המשחק נגמר" : s.status === "lobby" ? "ממתינים לשחקנים" : "עכשיו: " + (PHASE_NAME[s.phase] || "");
+  const gn = $("gname").textContent;
+  $("liveTag").textContent = `${gn} · ${code}${s.demo && gn !== "Demo" ? " · Demo" : ""}`;
   if (s.status === "lobby") return;
   $("start").classList.add("hidden");
   $("lobbyInfo").classList.add("hidden");
@@ -239,6 +257,8 @@ function render() {
     $("reveal").textContent = "";
     $("clock").textContent = "";
     $("nextBtn").classList.add("hidden");
+    $("nextWait").classList.add("hidden");
+    $("steps").classList.add("hidden");
     $("awardsBtn").classList.remove("hidden");
     $("awardsBtn").textContent = s.show_awards ? "🏆 חזרה לפודיום" : "🏅 אלופים נוספים";
     $("awardsBtn").disabled = false;
@@ -264,7 +284,12 @@ function render() {
   $("timeCtl").classList.toggle("hidden", !live);
   $("pauseBtn").textContent = s.paused ? "▶ המשך" : "⏸ השהה";
   const nx = NEXT[s.phase];
+  $("steps").classList.remove("hidden");
+  renderSteps(s.phase);
   $("nextBtn").classList.toggle("hidden", !nx);
+  // בזמן שהטיימר רץ אין צעד הבא. מסבירים מה יקרה במקום כפתור ריק.
+  $("nextWait").classList.toggle("hidden", !!nx);
+  if (!nx) $("nextWait").textContent = live ? "⏳ הטיימר רץ. כשהזמן ייגמר (או כשתלחצו \"נעל עכשיו\") יופיע כאן הכפתור לצעד הבא." : "";
   if (nx) {
     $("nextBtn").textContent = (s.phase === "leaderboard" && s.index + 1 >= s.total ? "סיים משחק" : nx[1]) + " ←";
     $("nextBtn").dataset.to = nx[0];
@@ -311,7 +336,7 @@ export async function openGame(gameCode, { quiet = false } = {}) {
   $("count").textContent = r.count;
   $("avs").replaceChildren();
   renderLobby($("avs"), r.players, { pop: false, full: true });
-  $("phase").textContent = "Lobby";
+  $("phase").textContent = "ממתינים לשחקנים";
 
   stopListen = listenToGame(code, (event, payload) => {
     if (event === "player_joined") {

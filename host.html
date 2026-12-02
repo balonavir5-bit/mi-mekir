@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800;900&family=Heebo:wght@400;500;700&family=Secular+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=m15">
+<link rel="stylesheet" href="css/base.css?v=m17">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <title>מי באמת מכיר את הקהל? · קונסולת המנחה</title>
 </head>
@@ -52,7 +52,7 @@
       <section class="card hidden" id="live" style="display:grid;gap:14px">
         <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center">
           <h2 style="font-size:24px"><span id="gname"></span> · <span class="ltr" id="gcode"></span></h2>
-          <span class="tag" id="phase">Lobby</span>
+          <span class="tag" id="phase">ממתינים לשחקנים</span>
         </div>
         <div style="display:flex;gap:12px;flex-wrap:wrap">
           <a class="btn ghost" id="openScreen" target="_blank" rel="noopener">פתח מסך קהל ↗</a>
@@ -69,6 +69,8 @@
           <h2 style="font-size:22px" id="qtitle"></h2>
           <span class="ltr" id="clock" style="font:900 34px Rubik;color:var(--sun)"></span>
         </div>
+        <!-- איפה אנחנו בסבב: השלב הנוכחי מודגש -->
+        <div class="steps" id="steps" aria-label="שלבי הסבב"></div>
         <p id="qtext" style="font-size:20px"></p>
         <div class="stats">
           <div class="stat"><b class="ltr" id="sPlayers">0</b><small>מחוברים</small></div>
@@ -93,8 +95,10 @@
           </div>
           <div id="talkLines" style="display:grid;gap:8px"></div>
         </div>
+        <!-- הצעד הבא: כפתור אחד גדול -->
+        <button class="btn next-big" id="nextBtn"></button>
+        <p class="next-wait hidden" id="nextWait"></p>
         <div style="display:flex;gap:12px;flex-wrap:wrap">
-          <button class="btn" id="nextBtn"></button>
           <button class="btn hidden" id="awardsBtn" type="button">🏅 אלופים נוספים</button>
           <button class="btn ghost hidden" id="skipBtn">דלג לשאלה הבאה ←</button>
           <button class="btn ghost hidden" id="lockBtn">נעל עכשיו</button>
@@ -103,9 +107,10 @@
             <button class="btn ghost sm" id="plus5">+5 שניות</button>
             <button class="btn ghost sm" id="plus10">+10 שניות</button>
           </span>
-          <button class="btn ghost danger" id="endBtn" style="margin-inline-start:auto">■ סיים משחק</button>
         </div>
         <p class="errt" id="cerr" role="alert"></p>
+        <!-- סיום המשחק: בנפרד ורחוק מכפתור הצעד הבא -->
+        <div class="end-zone"><button class="btn ghost danger sm" id="endBtn">■ סיים משחק</button></div>
       </section>
 
       <section class="card hidden" id="rankCard" style="display:grid;gap:10px">
@@ -283,6 +288,6 @@
 
 <dialog id="qdialog" aria-labelledby="qformTitle"><div id="qdialogBody"></div></dialog>
 
-<script type="module" src="js/host.js?v=m15"></script>
+<script type="module" src="js/host.js?v=m16"></script>
 </body>
 </html>

@@ -142,7 +142,10 @@ function render() {
     if (mine.answer !== null) return renderLocked("הבחירה ננעלה ✓", mine.answer === "late" ? "הזמן נגמר." : `עניתם: ${q.options[mine.answer]}`, "עוד רגע מתחיל ההימור. תחשבו כמה אנשים כאן ענו כמוכם…");
     setBg(null);
     ring = stateRing(state);
-    play.append(h("span", { class: "tag" }, state.paused ? "⏸ המנחה השהה את הזמן" : "שלב 1 · עונים על עצמכם"), h("h1", { style: "font-size:26px;line-height:1.25" }, q.text), ring, h("div", { style: "flex:1" }));
+    // הכפתורים צמודים לשאלה, ומעליה הטיימר. משפט קצר מסביר שאין כאן תשובה נכונה.
+    play.append(h("span", { class: "tag" }, state.paused ? "⏸ המנחה השהה את הזמן" : "שלב 1 · עונים על עצמכם"), ring,
+      h("h1", { style: "font-size:26px;line-height:1.25" }, q.text),
+      h("p", { class: "answer-hint" }, q.type === "yes_no" ? "אין תשובה נכונה, ענו על עצמכם" : "בחרו את התשובה שנראית לכם נכונה"));
     if (q.type === "yes_no") {
       const yn = h("div", { class: "yn" });
       [["כן", 2], ["לא", 0]].forEach(([label, c], i) => {
