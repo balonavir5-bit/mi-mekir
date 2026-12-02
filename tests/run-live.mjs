@@ -2,34 +2,15 @@
 // יוצר 3 שאלות בדיקה ומשחק בדיקה, ומוחק אותם בסוף. לא נוגע במשחקים ובשאלות שלכם.
 //
 // הפעלה מתיקיית המשחק:  node tests/run-live.mjs
-// הסקריפט ישאל את האימייל והסיסמה של המנחה. אפשר גם לתת אותם מראש:
-//   HOST_EMAIL=... HOST_PASSWORD=... node tests/run-live.mjs
+// הסקריפט ישאל את האימייל והסיסמה של המנחה.
+// עם אנטי-וירוס שבודק חיבורים (למשל ESET): node --use-system-ca tests/run-live.mjs
 
-import { createInterface } from "node:readline/promises";
+import { hostLogin } from "./login.mjs";
 import { CONFIG } from "../js/config.js";
 import { createRunner, part } from "./runner.mjs";
 import { fullGame } from "./scenario.mjs";
 
-async function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const a = await rl.question(question);
-  rl.close();
-  return a.trim();
-}
-
-const email = process.env.HOST_EMAIL || await ask("אימייל של המנחה: ");
-const password = process.env.HOST_PASSWORD || await ask("סיסמה: ");
-
-const login = await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-  method: "POST",
-  headers: { apikey: CONFIG.SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
-  body: JSON.stringify({ email, password }),
-}).then((r) => r.json()).catch(() => ({}));
-if (!login.access_token) {
-  console.log("❌ הכניסה נכשלה. בדקו את האימייל והסיסמה.");
-  process.exit(2);
-}
-const accessToken = login.access_token;
+const accessToken = await hostLogin(CONFIG);
 
 async function call(action, data = {}, { host = false } = {}) {
   try {
