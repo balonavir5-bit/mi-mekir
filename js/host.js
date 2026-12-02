@@ -1,9 +1,9 @@
-import { callApi } from "./api.js?v=m13";
-import { listenToGame, startPolling } from "./realtime.js?v=m13";
-import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m13";
-import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m13";
-import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m13";
-import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m13";
+import { callApi } from "./api.js?v=m15";
+import { listenToGame, startPolling } from "./realtime.js?v=m15";
+import { renderLobby, avatarMini, bump, errorText } from "./ui.js?v=m15";
+import { syncClock, remainingMs, rangeLabel, h, moveBadge, fmt } from "./game-ui.js?v=m15";
+import { signIn, signOut, accessToken, hostApi as rawHostApi } from "./auth.js?v=m15";
+import { initBank, initGames, initDemo, showBank, showGames, showDemo } from "./host-bank.js?v=m15";
 
 const $ = (id) => document.getElementById(id);
 const SAVED = "mmk:host";
@@ -329,7 +329,7 @@ export async function openGame(gameCode, { quiet = false } = {}) {
       showStats();
       loadAnswers();
     }
-  });
+  }, undefined, { staff: true });
 
   // גיבוי לחיבור החי: בודקים את מצב המשחק כל כמה שניות.
   poller = startPolling(async () => {

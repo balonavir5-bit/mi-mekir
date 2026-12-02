@@ -82,13 +82,20 @@ export async function fullGame(t, env) {
     t.eq(s.players.map((p) => p.nickname), NICKS, "הכינויים מופיעים לפי סדר ההצטרפות");
   });
 
-  await part(t, "החלפת דמות פעם אחת", async () => {
-    const before = P(0).av;
+  await part(t, "החלפת דמות וחזרה לדמות המקורית", async () => {
+    const orig = P(0).av;
     const r = await env.call("swap_avatar", { code: ctx.code, token: P(0).token });
-    t.ok(r.ok && r.av !== before, "החלפה ראשונה עובדת ונותנת דמות אחרת", r);
-    t.eq((await env.call("swap_avatar", { code: ctx.code, token: P(0).token })).error, "swap_used", "החלפה שנייה נחסמת");
-    const back = await env.call("rejoin", { code: ctx.code, token: P(0).token });
-    t.eq([back.nickname, back.av, back.swapped], [NICKS[0], r.av, true], "אחרי רענון: אותו כינוי, הדמות החדשה, ואין עוד החלפה");
+    t.ok(r.ok && r.av !== orig && r.original === false, "לחיצה ראשונה: דמות חדשה", r);
+    const back = await env.call("swap_avatar", { code: ctx.code, token: P(0).token });
+    t.eq([back.av, back.original], [orig, true], "לחיצה נוספת: חזרה לדמות המקורית");
+    const again = await env.call("swap_avatar", { code: ctx.code, token: P(0).token });
+    t.eq([again.av, again.original], [r.av, false], "לחיצה שלישית: שוב הדמות החדשה (אין הגרלה נוספת)");
+    const re = await env.call("rejoin", { code: ctx.code, token: P(0).token });
+    t.eq([re.nickname, re.av, re.swapped, re.original], [NICKS[0], r.av, true, false], "אחרי רענון: אותו כינוי ואותה דמות");
+    const s = await env.call("public_state", { code: ctx.code });
+    const others = s.players.filter((p) => p.nickname !== NICKS[0]).map((p) => p.av % 50);
+    t.ok(!others.includes(orig % 50) && !others.includes(r.av % 50), "אף שחקן אחר לא מחזיק את אחת משתי הדמויות של סבא", { orig, nu: r.av, others });
+    P(0).av = r.av;
     t.eq((await env.call("rejoin", { code: ctx.code, token: "לא-קיים" })).error, "player_not_found", "טוקן מזויף לא נכנס");
   });
 

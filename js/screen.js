@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m13";
-import { listenToGame, startPolling } from "./realtime.js?v=m13";
-import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m13";
-import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m13";
+import { callApi } from "./api.js?v=m15";
+import { listenToGame, startPolling } from "./realtime.js?v=m15";
+import { renderLobby, winnersRow, avatarTile, bump, codeFromUrl } from "./ui.js?v=m15";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, countUp, wait, syncClock, leaderboard, confetti, fmt } from "./game-ui.js?v=m15";
 
 const $ = (id) => document.getElementById(id);
 const code = codeFromUrl();
@@ -280,7 +280,7 @@ async function init() {
       if (payload.answered !== undefined) { counts.answered = payload.answered; const el = $("ans"); if (el) bump(el, `${counts.answered}/${counts.count}`); }
       if (payload.bet_count !== undefined) { counts.bet_count = payload.bet_count; const el = $("bets"); if (el) bump(el, `${counts.bet_count}/${counts.count}`); }
     }
-  });
+  }, undefined, { staff: true });
 }
 
 init();

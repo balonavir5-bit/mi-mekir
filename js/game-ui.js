@@ -1,5 +1,5 @@
 // רכיבי משחק משותפים: שעון שרת, טבעת טיימר, טווחים וצורות הימור.
-import { avatarMini } from "./ui.js?v=m13";
+import { avatarMini } from "./ui.js?v=m15";
 
 let offset = 0; // הפרש בין שעון השרת לשעון המכשיר
 export function syncClock(serverNowIso) {

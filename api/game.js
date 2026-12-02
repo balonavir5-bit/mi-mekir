@@ -55,11 +55,13 @@ async function db(method, path, body, prefer) {
 }
 
 // שליחת Broadcast לערוץ game:<code> דרך ה-REST של Supabase Realtime.
-async function broadcast(code, event, payload) {
+// staff: הודעות שרק מסך הקהל והקונסולה צריכים (מונים, הצטרפות, דמויות) נשלחות לערוץ נפרד game:<code>:staff.
+// כך הודעה כזו מגיעה ל-2 מסכים ולא לכל 40 הטלפונים, ולא עוברים את מגבלת ההודעות לשנייה של Supabase.
+async function broadcast(code, event, payload, staff = false) {
   const r = await fetch(`${process.env.SUPABASE_URL}/realtime/v1/api/broadcast`, {
     method: "POST",
     headers: secretHeaders(),
-    body: JSON.stringify({ messages: [{ topic: `game:${code}`, event, payload, private: false }] }),
+    body: JSON.stringify({ messages: [{ topic: `game:${code}${staff ? ":staff" : ""}`, event, payload, private: false }] }),
   });
   if (!r.ok) console.error("broadcast", r.status, await r.text());
   return r.ok;
@@ -73,19 +75,49 @@ const qKey = (i) => `q${i}`;
 // הדמות נשמרת ב-rounds.av (בלי שינוי טבלה). av % 50 = הדמות, Math.floor(av / 50) = צבע המסגרת.
 const AVATARS = 50;
 const avOf = (p) => (Number.isInteger(p?.rounds?.av) ? p.rounds.av : null);
+// הדמויות ששחקן תופס: הנוכחית, וגם המקורית והחדשה אם החליף (כדי שתמיד יוכל לחזור אליהן).
+const avsOf = (p) => [p?.rounds?.av, p?.rounds?.av_orig, p?.rounds?.av_new].filter((a, i, all) => Number.isInteger(a) && all.indexOf(a) === i);
 // הדמות הפחות בשימוש, בהגרלה בין השוות. כך אין כפולה עד שכל ה-50 תפוסות, ואז הסדרה חוזרת עם מסגרת אחרת.
-function pickAvatar(others, avoid = null) {
+// avoid: מספרי דמויות (0-49) שאסור לבחור, למשל הדמות שהשחקן כבר מחזיק.
+function pickAvatar(others, avoid = []) {
   const used = new Array(AVATARS).fill(0);
-  for (const p of others) { const a = avOf(p); if (a !== null) used[a % AVATARS]++; }
+  for (const p of others) for (const a of avsOf(p)) used[a % AVATARS]++;
   let pool = [];
   let min = Infinity;
   for (let i = 0; i < AVATARS; i++) {
-    if (i === avoid) continue;
+    if (avoid.includes(i)) continue;
     if (used[i] < min) { min = used[i]; pool = [i]; } else if (used[i] === min) pool.push(i);
   }
   const k = pool[Math.floor(Math.random() * pool.length)];
   return k + AVATARS * min;
 }
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// כמה שחקנים שנכנסים באותו רגע יכולים להגריל אותה דמות. אחרי השמירה בודקים שוב:
+// אם שחקן אחר כבר מחזיק את הדמות שלי, אני (המאוחר יותר) מגריל מחדש, עד שאין התנגשות.
+// בהצטרפות: רק מי שהצטרף קודם "זוכה" בדמות. בהחלפה: כל שחקן אחר זוכה, והמחליף מגריל שוב.
+async function settleAvatar(game, meId, { swapping = false } = {}) {
+  let me = null;
+  for (let tries = 0; tries < 8; tries++) {
+    const all = await listPlayers(game.id, "id,joined_at,rounds");
+    const idx = all.findIndex((p) => p.id === meId);
+    if (idx < 0) return null;
+    me = all[idx];
+    const mine = avOf(me);
+    const others = all.filter((p) => p.id !== meId);
+    const rivals = swapping ? others : all.slice(0, idx);
+    if (mine === null || !rivals.some((p) => avsOf(p).includes(mine))) return me;
+    if (others.length >= AVATARS) return me; // 50 שחקנים: אין דמות פנויה, נשארים עם מסגרת אחרת
+    const keep = [me.rounds?.av_orig, me.rounds?.av_new].filter((a) => Number.isInteger(a) && a !== mine).map((a) => a % AVATARS);
+    const av = pickAvatar(others, keep);
+    const rounds = { ...(me.rounds || {}), av, ...(swapping ? { av_new: av } : { av_orig: av }) };
+    await db("PATCH", `players?id=eq.${me.id}`, { rounds });
+    me = { ...me, rounds };
+    await pause(20 + Math.random() * 60); // לתת לשחקן המתחרה לסיים לפני שבודקים שוב
+  }
+  return me;
+}
+
 const nowIso = () => new Date().toISOString();
 
 function cleanNickname(n) {
@@ -956,57 +988,56 @@ const actions = {
     if (before.length >= MAX_PLAYERS) throw new ApiError("game_full", 409);
 
     const token = randomBytes(24).toString("base64url");
-    let av = pickAvatar(before);
-    const { status, data } = await db("POST", "players", { game_id: game.id, nickname: nick, token_hash: sha256(token), rounds: { av } }, "return=representation");
+    const firstAv = pickAvatar(before);
+    const { status, data } = await db("POST", "players", { game_id: game.id, nickname: nick, token_hash: sha256(token), rounds: { av: firstAv, av_orig: firstAv } }, "return=representation");
     if (status === 409) throw new ApiError("nickname_taken", 409);
     const me = data[0];
 
-    // בדיקה אחרי הכתיבה: אם בו-זמנית נכנסו יותר מ-50, המאוחרים יוצאים.
-    const after = await listPlayers(game.id, "id,joined_at,rounds");
+    const after = await listPlayers(game.id, "id,joined_at");
     const pos = after.findIndex((p) => p.id === me.id);
     if (pos >= MAX_PLAYERS) {
       await db("DELETE", `players?id=eq.${me.id}`);
       throw new ApiError("game_full", 409);
     }
-    // שניים שנכנסו באותו רגע וקיבלו אותה דמות: המאוחר מקבל דמות פנויה.
-    const earlier = after.slice(0, pos);
-    if (earlier.some((p) => avOf(p) === av)) {
-      const others = after.filter((p) => p.id !== me.id);
-      const fixed = pickAvatar(others);
-      if (fixed !== av) {
-        av = fixed;
-        await db("PATCH", `players?id=eq.${me.id}`, { rounds: { ...(me.rounds || {}), av } });
-      }
-    }
+    const settled = await settleAvatar(game, me.id);
+    const av = avOf(settled) ?? firstAv;
 
-    await broadcast(game.code, "player_joined", { nickname: nick, av, count: after.length });
-    return { ok: true, token, nickname: nick, av, swapped: false, game: { name: game.name, code: game.code, status: game.status }, count: after.length };
+    await broadcast(game.code, "player_joined", { nickname: nick, av, count: after.length }, true);
+    return { ok: true, token, nickname: nick, av, swapped: false, original: true, game: { name: game.name, code: game.code, status: game.status }, count: after.length };
   },
 
-  // החלפת דמות: פעם אחת, רק לפני שהמשחק מתחיל.
+  // לחיצה ראשונה: דמות חדשה. כל לחיצה אחרי זה מחליפה בין הדמות המקורית לחדשה. רק לפני שהמשחק מתחיל.
   async swap_avatar({ code, token }) {
     const game = await getGame(code);
     if (game.status !== "lobby") throw new ApiError("game_started", 409);
     const me = await getPlayer(game, token);
-    if (me.rounds?.av_swapped) throw new ApiError("swap_used", 409);
-    const others = (await listPlayers(game.id, "id,rounds")).filter((p) => p.id !== me.id);
+    const r = me.rounds || {};
     const cur = avOf(me);
-    const av = pickAvatar(others, cur === null ? null : cur % AVATARS);
-    const { data } = await db("PATCH", `players?id=eq.${me.id}&rounds->>av_swapped=is.null`,
-      { rounds: { ...(me.rounds || {}), av, av_swapped: true } }, "return=representation");
-    if (!data?.length) throw new ApiError("swap_used", 409);
-    await broadcast(game.code, "player_avatar", { nickname: me.nickname, av });
-    return { ok: true, av, swapped: true };
+    let rounds;
+    if (Number.isInteger(r.av_new) && Number.isInteger(r.av_orig)) {
+      rounds = { ...r, av: cur === r.av_orig ? r.av_new : r.av_orig };
+    } else {
+      const others = (await listPlayers(game.id, "id,rounds")).filter((p) => p.id !== me.id);
+      const orig = Number.isInteger(r.av_orig) ? r.av_orig : cur;
+      const av = pickAvatar(others, orig === null ? [] : [orig % AVATARS]);
+      rounds = { ...r, av, av_orig: orig, av_new: av, av_swapped: true };
+    }
+    await db("PATCH", `players?id=eq.${me.id}`, { rounds });
+    const fresh = !Number.isInteger(r.av_new);
+    const settled = fresh ? await settleAvatar(game, me.id, { swapping: true }) : { rounds };
+    const av = avOf(settled);
+    const sr = settled.rounds || rounds;
+    await broadcast(game.code, "player_avatar", { nickname: me.nickname, av }, true);
+    return { ok: true, av, swapped: true, original: av === sr.av_orig };
   },
 
-  // חזרה אחרי רענון או ניתוק: המצב הציבורי, ועוד מה שהשחקן עצמו בחר בשאלה הנוכחית.
   async rejoin({ code, token }) {
     const game = await getGame(code);
     const me = await getPlayer(game, token);
     const players = await listPlayers(game.id);
     const mine = me.rounds?.[qKey(game.current_index)] || {};
     return {
-      ok: true, nickname: me.nickname, av: avOf(me), swapped: !!me.rounds?.av_swapped, score: me.total_score || 0, rank: me.rank ?? null,
+      ok: true, nickname: me.nickname, av: avOf(me), swapped: !!me.rounds?.av_swapped, original: !Number.isInteger(me.rounds?.av_orig) || avOf(me) === me.rounds.av_orig, score: me.total_score || 0, rank: me.rank ?? null,
       game: { name: game.name, code: game.code, status: game.status }, count: players.length,
       state: publicView(game, await getQuestion(game)),
       mine: { answer: mine.answer ?? null, bet: mine.bet ?? null },
@@ -1059,7 +1090,7 @@ async function submit(code, token, field, phase, option) {
   if (!data?.length) return { ok: true, already: true };
 
   const n = await countSubmitted(game, field);
-  await broadcast(game.code, "counts", field === "answer" ? { answered: n } : { bet_count: n });
+  await broadcast(game.code, "counts", field === "answer" ? { answered: n } : { bet_count: n }, true);
   return { ok: true, option: opt };
 }
 

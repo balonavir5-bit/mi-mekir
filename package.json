@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node tests/run-local.mjs",
-    "test:live": "node tests/run-live.mjs"
+    "test:live": "node tests/run-live.mjs",
+    "test:load": "node tests/load-test.mjs"
   }
 }

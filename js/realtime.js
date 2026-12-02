@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=m13";
+import { CONFIG } from "./config.js?v=m15";
 
 // חיבור ל-Supabase Realtime עם המפתח הציבורי. האזנה בלבד.
 // הלקוח נוצר רק כשצריך, כך שתקלה בטעינת הספרייה לא מפילה את שאר הדף.
@@ -11,14 +11,16 @@ export function getClient() {
   return client;
 }
 
-export function listenToGame(code, onMessage, onStatus = () => {}) {
+// staff: true רק במסך הקהל ובקונסולה. הם מאזינים גם לערוץ game:<code>:staff (מונים, הצטרפות, דמויות).
+export function listenToGame(code, onMessage, onStatus = () => {}, { staff = false } = {}) {
   const c = getClient();
   if (!c) { onStatus("UNAVAILABLE"); return () => {}; }
   const channel = c.channel(`game:${code}`);
   channel
     .on("broadcast", { event: "*" }, (msg) => onMessage(msg.event, msg.payload))
     .subscribe((status) => { rtOk = status === "SUBSCRIBED"; onStatus(status); });
-  return () => c.removeChannel(channel);
+  const extra = staff ? c.channel(`game:${code}:staff`).on("broadcast", { event: "*" }, (msg) => onMessage(msg.event, msg.payload)).subscribe() : null;
+  return () => { c.removeChannel(channel); if (extra) c.removeChannel(extra); };
 }
 
 // מצב החיבור החי. כשהוא תקין בודקים לאט (גיבוי בלבד). כשהוא נופל, בודקים מהר כדי שלא יהיו עיכובים.

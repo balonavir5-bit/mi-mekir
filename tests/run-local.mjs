@@ -127,7 +127,10 @@ const ctx = await fullGame(t, env);
 
 await part(t, "הודעות בזמן אמת", async () => {
   const mine = fake.broadcasts.filter((b) => b.topic === `game:${ctx.code}`);
-  const joins = mine.filter((b) => b.event === "player_joined");
+  const staff = fake.broadcasts.filter((b) => b.topic === `game:${ctx.code}:staff`);
+  const joins = staff.filter((b) => b.event === "player_joined");
+  t.eq(mine.filter((b) => ["counts", "player_joined", "player_avatar"].includes(b.event)).length, 0, "מונים, הצטרפות ודמויות לא נשלחים לטלפונים (רק לערוץ של המסך והקונסולה)");
+  t.ok(staff.filter((b) => b.event === "counts").length >= 20, "המונים נשלחים לערוץ של המסך והקונסולה");
   t.eq(joins.map((b) => b.payload.count), [1, 2, 3, 4, 5, 6], "כל הצטרפות נשלחה למסך עם המונה הנכון");
   t.eq(mine.filter((b) => b.event === "game_started").length, 1, "הודעת 'המשחק התחיל' נשלחה פעם אחת");
   t.ok(mine.filter((b) => b.event === "state").length >= 20, "כל מעבר שלב נשלח למסכים");
@@ -143,13 +146,13 @@ await part(t, "שאלה שנמצאת במשחק פתוח לא נמחקת", async
 
 await part(t, "משחק מלא: 50 שחקנים", async () => {
   const g = await call("host_create_game", { name: "מלא", question_ids: ctx.qids }, host);
-  // מצטרפים אחד אחרי השני. (הצטרפות של כמה באותה מילישנייה בדיוק יכולה לתת שתי דמויות זהות, ראו README)
-  const joins = [];
-  for (let i = 0; i < 50; i++) joins.push(await call("join", { code: g.code, nickname: `שחקן ${i + 1}` }));
-  t.eq(joins.filter((r) => r.ok).length, 50, "50 שחקנים נכנסו");
+  // כולם נכנסים באותו רגע בדיוק, המקרה הקשה ביותר לדמויות כפולות
+  const joins = await Promise.all(Array.from({ length: 50 }, (_, i) => call("join", { code: g.code, nickname: `שחקן ${i + 1}` })));
+  t.eq(joins.filter((r) => r.ok).length, 50, "50 שחקנים נכנסו בבת אחת");
   t.eq((await call("join", { code: g.code, nickname: "51" })).error, "game_full", "השחקן ה-51 נדחה: המשחק מלא");
   const lobby = await call("public_state", { code: g.code });
   t.eq(new Set(lobby.players.map((p) => p.av % 50)).size, 50, "50 דמויות שונות, בלי כפולות");
+  t.eq(joins.map((r) => r.av), joins.map((j) => lobby.players.find((p) => p.nickname === j.nickname).av), "כל טלפון קיבל את הדמות שבאמת נשמרה לו");
   const s = await call("host_start", { code: g.code }, host);
   await call("host_phase", { code: g.code, to: "answering" }, host);
   await Promise.all(joins.map((p, i) => call("submit_answer", { code: g.code, token: p.token, option: i < 21 ? 0 : 1 })));
@@ -163,6 +166,20 @@ await part(t, "משחק מלא: 50 שחקנים", async () => {
   t.eq([rt.state?.truth, rt.state?.correct_range, rt.state?.winners], [21, 1, 13], "50 תשובות בבת אחת: כולן נספרו (21 כן, 13 צדקו)");
   t.ok(s.ok, "המשחק התחיל");
   await call("host_end", { code: g.code }, host);
+});
+
+await part(t, "הצטרפות והחלפה בו-זמנית: אין דמויות כפולות", async () => {
+  let worst = 0;
+  for (let round = 0; round < 20; round++) {
+    const g = await call("host_create_game", { name: "בו-זמני " + round, question_ids: ctx.qids }, host);
+    const js = await Promise.all(Array.from({ length: 20 }, (_, i) => call("join", { code: g.code, nickname: `ש${i}` })));
+    await Promise.all(js.slice(0, 10).map((j) => call("swap_avatar", { code: g.code, token: j.token })));
+    const rows = fake.tables.players.filter((p) => p.game_id === gameRow(g.code).id);
+    const held = rows.flatMap((p) => [...new Set([p.rounds.av, p.rounds.av_orig, p.rounds.av_new].filter(Number.isInteger))].map((a) => a % 50));
+    worst = Math.max(worst, held.length - new Set(held).size);
+    await call("host_end", { code: g.code }, host);
+  }
+  t.eq(worst, 0, "20 משחקים × 20 שחקנים שנכנסים יחד ו-10 שמחליפים יחד: אף דמות לא תפוסה פעמיים");
 });
 
 await part(t, "סיום מוקדם", async () => {

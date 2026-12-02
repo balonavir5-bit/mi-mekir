@@ -1,7 +1,7 @@
-import { callApi } from "./api.js?v=m13";
-import { listenToGame, startPolling } from "./realtime.js?v=m13";
-import { bump, errorText, codeFromUrl, avatarTile } from "./ui.js?v=m13";
-import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m13";
+import { callApi } from "./api.js?v=m15";
+import { listenToGame, startPolling } from "./realtime.js?v=m15";
+import { bump, errorText, codeFromUrl, avatarTile } from "./ui.js?v=m15";
+import { h, shape, rangeLabel, rangeWithUnit, betPrompt, betHint, questionBox, betHead, timerRing, stateRing, syncClock, confetti, floatPoints, moveBadge, fmt } from "./game-ui.js?v=m15";
 
 const $ = (id) => document.getElementById(id);
 const tokenKey = (code) => `mmk:${code}`;
@@ -261,16 +261,18 @@ function applyState(s) {
   render();
 }
 
-// הדמות שלי במסך ההמתנה, וכפתור "החלף דמות" (פעם אחת, רק לפני שהמשחק מתחיל).
-let myAv = null, swapped = false;
+// הדמות שלי במסך ההמתנה, וכפתור "החלף דמות" (רק לפני שהמשחק מתחיל).
+// לחיצה ראשונה מגרילה דמות חדשה. לחיצה נוספת מחזירה לדמות המקורית, וחוזר חלילה.
+let myAv = null, swapped = false, onOriginal = true, started = false;
 function showMyAvatar(spin = false) {
   const tile = avatarTile(me || "?", myAv);
   if (spin) tile.classList.add("spin");
   $("myAv").replaceChildren(tile);
-  const canSwap = !swapped && Number.isInteger(myAv) && (!state || state.status === "lobby");
+  const canSwap = !started && Number.isInteger(myAv) && (!state || state.status === "lobby");
   $("swapAv").classList.toggle("hidden", !canSwap);
   $("swapNote").classList.toggle("hidden", !canSwap);
-  $("swapNote").textContent = "אפשר להחליף פעם אחת בלבד";
+  $("swapAv").textContent = !swapped ? "🎲 החלף דמות" : onOriginal ? "🎲 חזרה לדמות החדשה" : "↩ חזרה לדמות המקורית";
+  $("swapNote").textContent = !swapped ? "אפשר להחליף פעם אחת, ולחזור לדמות המקורית" : "אפשר לבחור אחת משתי הדמויות עד שהמשחק מתחיל";
 }
 
 $("swapAv").addEventListener("click", async () => {
@@ -278,7 +280,7 @@ $("swapAv").addEventListener("click", async () => {
   const r = await callApi("swap_avatar", { code, token });
   $("swapAv").disabled = false;
   if (!r.ok) {
-    if (r.error === "swap_used" || r.error === "game_started") swapped = true;
+    if (r.error === "game_started") started = true;
     showMyAvatar();
     $("swapNote").classList.remove("hidden");
     $("swapNote").textContent = "✕ " + errorText(r.error);
@@ -286,13 +288,16 @@ $("swapAv").addEventListener("click", async () => {
   }
   myAv = r.av;
   swapped = true;
+  onOriginal = !!r.original;
   showMyAvatar(true);
 });
 
-function showWaiting(nickname, count, status, av = null, didSwap = false) {
+function showWaiting(nickname, count, status, av = null, didSwap = false, original = true) {
   me = nickname;
   myAv = Number.isInteger(av) ? av : null;
-  swapped = !!didSwap || status !== "lobby";
+  swapped = !!didSwap;
+  onOriginal = original !== false;
+  started = status !== "lobby";
   showMyAvatar();
   $("join").classList.add("hidden");
   const w = $("wait");
@@ -312,6 +317,8 @@ async function poll() {
   setNet(r.error !== "network");
   if (r.ok && r.score !== undefined && r.score !== myScore && !result) myScore = r.score;
   if (pending) await retryPending();
+  // מונה השחקנים במסך ההמתנה מתעדכן מהבדיקה הזו (הודעות ההצטרפות נשלחות רק למסך הגדול)
+  if (r.ok && r.game?.status === "lobby" && $("count").textContent !== String(r.count)) bump($("count"), r.count);
   if (!r.ok || sameStep(r.state, state)) return;
   if (r.state.status === "lobby") return;
   if (r.state.index !== mine.index) mine = { index: r.state.index, answer: null, bet: null };
@@ -325,8 +332,7 @@ function listen() {
   if (listening) return;
   listening = true;
   listenToGame(code, (event, payload) => {
-    if (event === "player_joined") bump($("count"), payload.count);
-    if (event === "game_started") { swapped = true; $("swapAv").classList.add("hidden"); $("swapNote").classList.add("hidden"); }
+    if (event === "game_started") { started = true; $("swapAv").classList.add("hidden"); $("swapNote").classList.add("hidden"); }
     if (event === "state") applyState(payload);
   });
   startPolling(poll, 2000, 6000);
@@ -351,7 +357,7 @@ async function tryRejoin() {
     return false;
   }
   myScore = r.score || 0;
-  showWaiting(r.nickname, r.count, r.game.status, r.av, r.swapped);
+  showWaiting(r.nickname, r.count, r.game.status, r.av, r.swapped, r.original);
   mine = { index: r.state.index, answer: r.mine.answer, bet: r.mine.bet };
   listen();
   if (r.game.status !== "lobby") applyState(r.state);
